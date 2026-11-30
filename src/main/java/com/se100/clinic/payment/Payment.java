@@ -84,6 +84,27 @@ class Payment {
   @Column(name = "paid_at", columnDefinition = "timestamptz")
   private Instant paidAt;
 
+  /** The exact text sent as {@code vnp_CreateDate}; the query and refund APIs need it again. */
+  @Column(name = "vnp_create_date", length = 14, updatable = false)
+  private String vnpCreateDate;
+
+  /** When the payment page closes. */
+  @Column(name = "expires_at", columnDefinition = "timestamptz")
+  private Instant expiresAt;
+
+  @Column(name = "provider_transaction_no", length = 20)
+  private String providerTransactionNo;
+
+  @Column(name = "provider_response_code", length = 10)
+  private String providerResponseCode;
+
+  @Column(name = "query_attempts", nullable = false)
+  @ColumnDefault("0")
+  private int queryAttempts;
+
+  @Column(name = "next_query_at", columnDefinition = "timestamptz")
+  private Instant nextQueryAt;
+
   @CreationTimestamp
   @Column(
       name = "created_at",
