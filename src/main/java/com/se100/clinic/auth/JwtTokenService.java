@@ -4,6 +4,7 @@ import com.nimbusds.jose.jwk.source.ImmutableSecret;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
 import org.springframework.beans.factory.annotation.Value;
@@ -53,7 +54,8 @@ public class JwtTokenService {
         new DelegatingOAuth2TokenValidator<>(
             JwtValidators.createDefaultWithIssuer(issuer),
             jwt ->
-                jwt.getAudience().contains(audience) && jwt.getExpiresAt() != null
+                Objects.requireNonNull(jwt.getAudience()).contains(audience)
+                        && jwt.getExpiresAt() != null
                     ? OAuth2TokenValidatorResult.success()
                     : OAuth2TokenValidatorResult.failure(new OAuth2Error("invalid_token"))));
     this.decoder = jwtDecoder;
