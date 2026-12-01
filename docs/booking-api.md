@@ -70,8 +70,12 @@ khởi động.
   và không quá giờ khám.
 - Lịch đặt tại quầy luôn `CONFIRMED`, tạm ứng bằng 0.
 
-Chưa bật tỷ lệ lớn hơn 0 lúc này: chưa có luồng trả tạm ứng và chưa tự nhả lịch
-`HELD` quá hạn.
+Lịch `HELD` chưa được xác nhận sau hạn giữ chỗ thêm 15 phút sẽ chuyển
+`EXPIRED`, nhả khung giờ và ghi lịch sử với người thao tác `SYSTEM`. Job chạy mỗi
+phút. 15 phút này dành cho kết quả của khoản thanh toán thực hiện sát hạn; trong
+thời gian đó khung giờ vẫn được giữ.
+
+Chưa bật tỷ lệ lớn hơn 0 lúc này: chưa có luồng trả tạm ứng.
 
 Backend kiểm tra hồ sơ, quyền đặt, giới hạn ngày, tuổi vào ngày khám, giới tính,
 phiên bản gói, trùng giờ và hai cơ sở trong cùng ngày/ca. Khi xác nhận, giao

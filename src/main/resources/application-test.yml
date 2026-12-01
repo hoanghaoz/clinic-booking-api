@@ -8,3 +8,8 @@ springdoc:
 logging:
   level:
     com.se100.clinic: info
+
+app:
+  booking:
+    # Tests run the job themselves.
+    hold-expiry-cron: "-"

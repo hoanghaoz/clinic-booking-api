@@ -13,9 +13,10 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * @param depositPercent share of the booked price paid before the visit is confirmed; 0 turns
  *     deposits off
  * @param holdDuration how long an unpaid booking holds its slot
+ * @param holdGrace how long past that deadline the slot is kept before it is released
  */
 @ConfigurationProperties("app.booking")
-record BookingProperties(int depositPercent, Duration holdDuration) {
+record BookingProperties(int depositPercent, Duration holdDuration, Duration holdGrace) {
 
   BookingProperties {
     if (depositPercent < 0 || depositPercent > 100) {
@@ -23,6 +24,9 @@ record BookingProperties(int depositPercent, Duration holdDuration) {
     }
     if (holdDuration == null || !holdDuration.isPositive()) {
       throw new IllegalArgumentException("app.booking.hold-duration must be positive");
+    }
+    if (holdGrace == null || holdGrace.isNegative()) {
+      throw new IllegalArgumentException("app.booking.hold-grace must not be negative");
     }
   }
 

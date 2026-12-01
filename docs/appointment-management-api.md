@@ -26,5 +26,5 @@ Danh sách dùng `page` và `size` cùng wrapper `{data, meta}`. Khi `daily=true
 - Hủy gửi `{"action":"CANCEL","reason":"..."}`. Từ đủ 24 giờ trước hẹn ghi `CANCELLED` và tỷ lệ hoàn tạm ứng theo chính sách đã lưu. Sát giờ hơn ghi `LATE_CANCELLED` kèm tỷ lệ hoàn 0%. Hoàn tiền thuộc luồng thanh toán.
 - Đổi gửi `{"action":"RESCHEDULE","schedulePublicId":"<uuid>","startAt":"2026-12-01T01:00:00Z"}`. Bệnh nhân tự đổi trước hoặc đúng mốc 24 giờ. Sau mốc này, nhân viên có thể chuyển ca trước giờ hẹn. Ca mới giữ nguyên chuyên khoa, thời lượng và giá đã chốt. Đổi sang đúng ca và giờ hiện tại trả lịch hiện tại.
 - Nhân viên xác nhận lịch `HELD` còn hạn bằng `{"action":"CONFIRM"}`. Lịch `CONFIRMED` còn ở tương lai trả lại dữ liệu hiện tại khi xác nhận lặp.
-- Lịch đã bắt đầu, đã tiếp nhận, đã hoàn thành, đã hủy hoặc giữ chỗ đã hết hạn trả lỗi 409 khi thực hiện thao tác. Lịch đã qua giờ mà chưa tiếp nhận hiển thị `OVERDUE`.
+- Lịch đã bắt đầu, đã tiếp nhận, đã hoàn thành, đã hủy hoặc giữ chỗ đã hết hạn trả lỗi 409 khi thực hiện thao tác. Lịch đã qua giờ mà chưa tiếp nhận hiển thị `OVERDUE`. Lịch `HELD` quá hạn giữ chỗ 15 phút tự chuyển `EXPIRED` và nhả khung giờ.
 - Đổi lịch dùng chung kiểm tra xung đột của luồng đặt lịch và thao tác giữ/nhả ô trong một giao dịch. Backend lưu trạng thái, thời gian cũ/mới, người thao tác và lý do vào lịch sử.

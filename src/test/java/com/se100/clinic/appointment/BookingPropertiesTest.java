@@ -22,6 +22,7 @@ class BookingPropertiesTest {
 
     assertThat(properties.depositPercent()).isZero();
     assertThat(properties.holdDuration()).isEqualTo(Duration.ofMinutes(15));
+    assertThat(properties.holdGrace()).isEqualTo(Duration.ofMinutes(15));
   }
 
   @Test
@@ -43,10 +44,20 @@ class BookingPropertiesTest {
 
   @Test
   void holdDurationThatIsNotPositive_shouldBeRejected() {
-    assertThatThrownBy(() -> new BookingProperties(30, Duration.ZERO))
-        .isInstanceOf(IllegalArgumentException.class);
-    assertThatThrownBy(() -> new BookingProperties(30, null))
-        .isInstanceOf(IllegalArgumentException.class);
+    for (Duration duration : new Duration[] {Duration.ZERO, null}) {
+      assertThatThrownBy(() -> new BookingProperties(30, duration, Duration.ZERO))
+          .isInstanceOf(IllegalArgumentException.class)
+          .hasMessageContaining("hold-duration");
+    }
+  }
+
+  @Test
+  void holdGraceThatIsMissingOrNegative_shouldBeRejected() {
+    for (Duration grace : new Duration[] {Duration.ofSeconds(-1), null}) {
+      assertThatThrownBy(() -> new BookingProperties(30, Duration.ofMinutes(15), grace))
+          .isInstanceOf(IllegalArgumentException.class)
+          .hasMessageContaining("hold-grace");
+    }
   }
 
   /** VNPAY takes whole dong, and the patient is never asked for more than the share. */
@@ -80,7 +91,7 @@ class BookingPropertiesTest {
   }
 
   private static BookingProperties properties(int percent) {
-    return new BookingProperties(percent, Duration.ofMinutes(15));
+    return new BookingProperties(percent, Duration.ofMinutes(15), Duration.ofMinutes(15));
   }
 
   private static BookingProperties bind(MockEnvironment environment) throws IOException {
