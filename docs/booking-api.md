@@ -93,9 +93,15 @@ gọi đồng thời.
 | `97` | Sai chữ ký |
 | `99` | Lỗi khi xử lý; VNPAY sẽ gọi lại |
 
+Có những khoản backend không giữ lại: tiền về cho lịch đã hủy hoặc đã hết hạn,
+cho lịch giữ chỗ quá hạn mà bệnh nhân đã có lịch khác trùng giờ, hoặc khi tiền
+cọc đã được trả đủ. Giao dịch vẫn `SUCCEEDED`, và trong cùng transaction backend
+ghi một yêu cầu hoàn `PENDING` bằng toàn bộ số tiền (lý do `OTHER`, trả trùng là
+`OVERPAYMENT`) rồi trả `00`.
+
 Chỉ bật tỷ lệ lớn hơn 0 khi thử nghiệm. Backend chưa hỏi lại kết quả bị mất và
-chưa hoàn tiền. Tiền về cho lịch đã đóng hoặc trả trùng hiện trả `99`, giao dịch
-giữ `PENDING`.
+chưa gửi yêu cầu hoàn sang VNPAY. `depositPaid` ở API quản lý lịch hẹn còn tính
+cả khoản đang chờ hoàn.
 
 Backend kiểm tra hồ sơ, quyền đặt, giới hạn ngày, tuổi vào ngày khám, giới tính,
 phiên bản gói, trùng giờ và hai cơ sở trong cùng ngày/ca. Khi xác nhận, giao

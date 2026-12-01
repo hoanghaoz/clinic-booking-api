@@ -2,6 +2,7 @@ package com.se100.clinic.payment;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.math.BigDecimal;
 import java.net.URI;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
@@ -61,6 +62,7 @@ class VnpayIpnIntegrationTest extends AbstractPaymentIntegrationTest {
                 Integer.class,
                 attempt.booked().id()))
         .isEqualTo(2);
+    assertThat(refunds(attempt)).isEmpty();
   }
 
   @Test
@@ -229,6 +231,7 @@ class VnpayIpnIntegrationTest extends AbstractPaymentIntegrationTest {
 
     assertThat(payment(attempt)).containsEntry("status", "SUCCEEDED");
     assertThat(confirmations(booked)).isZero();
+    assertThat(refunds(attempt)).isEmpty();
   }
 
   /** The hold ran out but its slots are still held, so the money is still good for them. */
@@ -242,9 +245,8 @@ class VnpayIpnIntegrationTest extends AbstractPaymentIntegrationTest {
     assertThat(appointment(attempt.booked())).containsEntry("status", "CONFIRMED");
   }
 
-  /** Until refunds are recorded, VNPAY is asked to call again so that nothing is lost. */
   @Test
-  void moneyTheAppointmentCannotTake_shouldAnswerError_andKeepThePaymentPending() {
+  void moneyForAClosedAppointment_shouldBeRecorded_andWaitForARefund() {
     for (String status : List.of("CANCELLED", "EXPIRED")) {
       Attempt attempt = attempt(book(100000));
       jdbc.update(
@@ -252,27 +254,143 @@ class VnpayIpnIntegrationTest extends AbstractPaymentIntegrationTest {
           status,
           attempt.booked().id());
 
-      assertThat(send(success(attempt)))
-          .isEqualTo(Map.of("RspCode", "99", "Message", "Unknow error"));
+      assertThat(send(success(attempt))).containsEntry("RspCode", "00");
+      assertThat(send(success(attempt))).containsEntry("RspCode", "02");
 
       assertThat(payment(attempt))
-          .containsEntry("status", "PENDING")
-          .containsEntry("paid_at", null);
+          .containsEntry("status", "SUCCEEDED")
+          .containsEntry("paid_at", Timestamp.from(Instant.parse("2026-12-01T03:00:05Z")));
       assertThat(appointment(attempt.booked())).containsEntry("status", status);
+      assertOnePendingRefund(attempt, "OTHER");
     }
   }
 
+  /** The page stays open after the patient cancels, so the money can still arrive. */
   @Test
-  void secondPaymentOfTheSameDeposit_shouldAnswerError_andStayPending() {
+  void paymentAfterThePatientCancelled_shouldBeRefunded() {
+    Attempt attempt = attempt(book(100000));
+    var cancelled =
+        request(
+            HttpMethod.PATCH,
+            "/api/v1/appointments/me/" + attempt.booked().publicId(),
+            attempt.booked().token(),
+            Map.of("action", "CANCEL", "reason", "Đổi kế hoạch"));
+    assertThat(cancelled.getStatusCode().value()).isEqualTo(200);
+
+    assertThat(send(success(attempt))).containsEntry("RspCode", "00");
+
+    assertThat(appointment(attempt.booked())).containsEntry("status", "CANCELLED");
+    assertOnePendingRefund(attempt, "OTHER");
+    assertThat(refundSeenByThePatient(attempt))
+        .containsEntry("status", "PENDING")
+        .containsEntry("refundedAt", null);
+  }
+
+  @Test
+  void secondPaymentOfTheSameDeposit_shouldBeRefundedAsAnOverpayment() {
     Booked booked = book(100000);
     Attempt first = attempt(booked);
     Attempt second = attempt(booked);
     send(success(first));
 
-    assertThat(send(success(second))).containsEntry("RspCode", "99");
+    assertThat(send(success(second))).containsEntry("RspCode", "00");
 
     assertThat(payment(first)).containsEntry("status", "SUCCEEDED");
-    assertThat(payment(second)).containsEntry("status", "PENDING");
+    assertThat(payment(second)).containsEntry("status", "SUCCEEDED");
+    assertThat(refunds(first)).isEmpty();
+    assertOnePendingRefund(second, "OVERPAYMENT");
+    assertThat(appointment(booked)).containsEntry("status", "CONFIRMED");
+    assertThat(confirmations(booked)).isEqualTo(1);
+    // The money waiting to go back does not leave the deposit unpaid.
+    assertThat(pay(booked.token(), booked.publicId()).getBody())
+        .containsEntry("code", "DEPOSIT_ALREADY_PAID");
+  }
+
+  /**
+   * Both calls are held at the patient lock until each has marked its own payment as paid, so
+   * neither saw the other's money before taking the lock.
+   */
+  @Test
+  void simultaneousPaymentsOfTheSameDeposit_shouldRefundExactlyOne() throws Exception {
+    Booked booked = book(100000);
+    Attempt first = attempt(booked);
+    Attempt second = attempt(booked);
+
+    try (var executor = Executors.newFixedThreadPool(2)) {
+      List<Future<Map<String, String>>> calls =
+          transaction.execute(
+              tx -> {
+                lockPatient(booked);
+                var started =
+                    List.of(
+                        executor.submit(() -> send(success(first))),
+                        executor.submit(() -> send(success(second))));
+                awaitBlockedSessions(2);
+                return started;
+              });
+      for (var call : calls) {
+        assertThat(call.get(15, TimeUnit.SECONDS)).containsEntry("RspCode", "00");
+      }
+    }
+
+    var all = new ArrayList<>(refunds(first));
+    all.addAll(refunds(second));
+    assertThat(all)
+        .singleElement()
+        .satisfies(r -> assertThat(r).containsEntry("reason", "OVERPAYMENT"));
+    assertThat(appointment(booked)).containsEntry("status", "CONFIRMED");
+    assertThat(confirmations(booked)).isEqualTo(1);
+  }
+
+  /** Money that is waiting to go back no longer pays for the appointment. */
+  @Test
+  void moneyReturnedEarlier_shouldNotCountTowardTheDeposit() {
+    Attempt attempt = attempt(book(100000));
+    long returned = paidDeposit(attempt.booked().id(), "30000");
+    jdbc.update(
+        """
+        insert into refunds (public_id, code, payment_id, reason, amount, status, idempotency_key)
+        values (?, ?, ?, 'OTHER', 30000, 'PENDING', ?)
+        """,
+        UUID.randomUUID(),
+        "RF-" + attempt.reference(),
+        returned,
+        "earlier-" + attempt.reference());
+
+    assertThat(send(success(attempt))).containsEntry("RspCode", "00");
+
+    assertThat(refunds(attempt)).isEmpty();
+    assertThat(appointment(attempt.booked())).containsEntry("status", "CONFIRMED");
+  }
+
+  /**
+   * A refund already waiting for this payment makes the new one impossible to insert. The payment
+   * must then stay as it was, so that VNPAY's next call can record both.
+   */
+  @Test
+  void refundThatCannotBeRecorded_shouldRollBackThePayment_andAnswerError() {
+    Attempt attempt = attempt(book(100000));
+    jdbc.update(
+        "update appointments set status = 'CANCELLED', hold_expires_at = null where id = ?",
+        attempt.booked().id());
+    jdbc.update(
+        """
+        insert into refunds (public_id, code, payment_id, reason, amount, status, idempotency_key)
+        select ?, ?, id, 'OTHER', amount, 'PENDING', ? from payments where provider_reference = ?
+        """,
+        UUID.randomUUID(),
+        "RF-" + attempt.reference(),
+        "blocking-" + attempt.reference(),
+        attempt.reference());
+
+    assertThat(send(success(attempt)))
+        .isEqualTo(Map.of("RspCode", "99", "Message", "Unknow error"));
+    assertThat(payment(attempt)).containsEntry("status", "PENDING").containsEntry("paid_at", null);
+
+    jdbc.update("delete from refunds where idempotency_key = ?", "blocking-" + attempt.reference());
+    assertThat(send(success(attempt))).containsEntry("RspCode", "00");
+    assertThat(payment(attempt)).containsEntry("status", "SUCCEEDED");
+    assertOnePendingRefund(attempt, "OTHER");
   }
 
   /**
@@ -288,10 +406,7 @@ class VnpayIpnIntegrationTest extends AbstractPaymentIntegrationTest {
       Future<Map<String, String>> call =
           transaction.execute(
               tx -> {
-                jdbc.queryForObject(
-                    "select id from patients where id = ? for update",
-                    Long.class,
-                    attempt.booked().patientId());
+                lockPatient(attempt.booked());
                 var started = executor.submit(() -> send(success(attempt)));
                 awaitBlockedSessions(1);
                 jdbc.update(
@@ -306,11 +421,12 @@ class VnpayIpnIntegrationTest extends AbstractPaymentIntegrationTest {
                     attempt.booked().id());
                 return started;
               });
-      assertThat(call.get(15, TimeUnit.SECONDS)).containsEntry("RspCode", "99");
+      assertThat(call.get(15, TimeUnit.SECONDS)).containsEntry("RspCode", "00");
     }
 
     assertThat(appointment(attempt.booked())).containsEntry("status", "HELD");
-    assertThat(payment(attempt)).containsEntry("status", "PENDING");
+    assertThat(payment(attempt)).containsEntry("status", "SUCCEEDED");
+    assertOnePendingRefund(attempt, "OTHER");
   }
 
   /**
@@ -334,11 +450,12 @@ class VnpayIpnIntegrationTest extends AbstractPaymentIntegrationTest {
                     attempt.booked().id());
                 return started;
               });
-      assertThat(call.get(15, TimeUnit.SECONDS)).containsEntry("RspCode", "99");
+      assertThat(call.get(15, TimeUnit.SECONDS)).containsEntry("RspCode", "00");
     }
 
     assertThat(appointment(attempt.booked())).containsEntry("status", "EXPIRED");
-    assertThat(payment(attempt)).containsEntry("status", "PENDING");
+    assertThat(payment(attempt)).containsEntry("status", "SUCCEEDED");
+    assertOnePendingRefund(attempt, "OTHER");
   }
 
   private Attempt attempt(Booked booked) {
@@ -411,6 +528,39 @@ class VnpayIpnIntegrationTest extends AbstractPaymentIntegrationTest {
         "select status, hold_expires_at from appointments where id = ?", booked.id());
   }
 
+  private List<Map<String, Object>> refunds(Attempt attempt) {
+    return jdbc.queryForList(
+        "select r.* from refunds r join payments p on p.id = r.payment_id"
+            + " where p.provider_reference = ?",
+        attempt.reference());
+  }
+
+  /** The whole payment, recorded and not yet sent to VNPAY. */
+  private void assertOnePendingRefund(Attempt attempt, String reason) {
+    assertThat(refunds(attempt))
+        .singleElement()
+        .satisfies(
+            refund ->
+                assertThat(refund)
+                    .containsEntry("reason", reason)
+                    .containsEntry("status", "PENDING")
+                    .containsEntry("amount", new BigDecimal("30000.00"))
+                    .containsEntry("provider", "VNPAY")
+                    .containsEntry("requested_at", null)
+                    .containsEntry("refunded_at", null));
+  }
+
+  @SuppressWarnings("unchecked")
+  private Map<String, Object> refundSeenByThePatient(Attempt attempt) {
+    var response =
+        request(
+            HttpMethod.GET,
+            PAYMENTS + "/" + payment(attempt).get("public_id"),
+            attempt.booked().token(),
+            null);
+    return (Map<String, Object>) data(response).get("refund");
+  }
+
   private int confirmations(Booked booked) {
     return jdbc.queryForObject(
         "select count(*) from appointment_histories"
@@ -429,6 +579,11 @@ class VnpayIpnIntegrationTest extends AbstractPaymentIntegrationTest {
   private void lockAppointment(Booked booked) {
     jdbc.queryForObject(
         "select id from appointments where id = ? for update", Long.class, booked.id());
+  }
+
+  private void lockPatient(Booked booked) {
+    jdbc.queryForObject(
+        "select id from patients where id = ? for update", Long.class, booked.patientId());
   }
 
   private void expireHold(Booked booked) {

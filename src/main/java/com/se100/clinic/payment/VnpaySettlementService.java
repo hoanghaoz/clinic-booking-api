@@ -2,8 +2,10 @@ package com.se100.clinic.payment;
 
 import com.se100.clinic.appointment.AppointmentDepositService;
 import com.se100.clinic.appointment.AppointmentDepositService.ArrivedDeposit;
+import com.se100.clinic.payment.enums.RefundReason;
 import com.se100.clinic.payment.enums.TransactionStatus;
 import java.math.BigDecimal;
+import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -57,20 +59,39 @@ class VnpaySettlementService {
     }
     // Everything below is decided while the appointment is locked.
     ArrivedDeposit arrived = deposits.lockForSettlement(appointmentId);
+    if (!arrived.accepted()) {
+      refundInFull(payment, RefundReason.OTHER, "Tiền cọc về khi lịch hẹn không còn nhận được");
+      return true;
+    }
     BigDecimal paid =
         payments.receivedDeposit(appointmentId).subtract(refunds.returnedDeposit(appointmentId));
-    boolean alreadyPaid =
-        paid.subtract(payment.getAmount()).compareTo(arrived.depositRequired()) >= 0;
-    if (!arrived.accepted() || alreadyPaid) {
-      // Rolls the payment back, so the caller reports an error and VNPAY calls again.
-      throw new IllegalStateException(
-          "Appointment %d cannot take payment %s yet"
-              .formatted(appointmentId, payment.getProviderReference()));
+    if (paid.subtract(payment.getAmount()).compareTo(arrived.depositRequired()) >= 0) {
+      refundInFull(payment, RefundReason.OVERPAYMENT, "Tiền cọc đã được trả đủ trước đó");
+      return true;
     }
     if (paid.compareTo(arrived.depositRequired()) >= 0) {
       deposits.confirmPaidHold(appointmentId);
     }
     return true;
+  }
+
+  /**
+   * Records that the whole payment has to go back; it is sent to VNPAY later. Written in the same
+   * transaction as the success, so received money is never left without its refund.
+   */
+  private void refundInFull(Payment payment, RefundReason reason, String description) {
+    String reference = UUID.randomUUID().toString().replace("-", "");
+    Refund refund = new Refund();
+    refund.setCode("RF-" + reference);
+    refund.setPayment(payment);
+    refund.setReason(reason);
+    refund.setDescription(description);
+    refund.setAmount(payment.getAmount());
+    refund.setProvider(PaymentService.PROVIDER);
+    refund.setIdempotencyKey(reference);
+    refunds.save(refund);
+    log.warn(
+        "Payment {} is to be refunded in full, reason {}", payment.getProviderReference(), reason);
   }
 
   private boolean move(
