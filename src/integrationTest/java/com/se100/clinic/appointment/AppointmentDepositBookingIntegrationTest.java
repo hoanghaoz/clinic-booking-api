@@ -31,7 +31,10 @@ import org.springframework.test.context.TestPropertySource;
     properties = {
       "app.security.jwt.enabled=true",
       "app.security.jwt.secret=test-only-random-key-0123456789-abcdef",
-      "app.booking.deposit-percent=30"
+      "app.booking.deposit-percent=30",
+      // Deposits cannot be turned on without a payment gateway.
+      "app.payment.vnpay.tmn-code=TESTTMN1",
+      "app.payment.vnpay.hash-secret=integration-test-hash-secret"
     })
 class AppointmentDepositBookingIntegrationTest extends AbstractIntegrationTest {
   private static final String BASE = "/api/v1/appointments";

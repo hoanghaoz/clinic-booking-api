@@ -22,7 +22,13 @@ import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /** The scheduled run is off in the test profile; each test runs the job itself. */
-@TestPropertySource(properties = "app.booking.deposit-percent=30")
+@TestPropertySource(
+    properties = {
+      "app.booking.deposit-percent=30",
+      // Deposits cannot be turned on without a payment gateway.
+      "app.payment.vnpay.tmn-code=TESTTMN1",
+      "app.payment.vnpay.hash-secret=integration-test-hash-secret"
+    })
 class HoldExpiryIntegrationTest extends AbstractIntegrationTest {
 
   @Autowired private JdbcTemplate jdbc;

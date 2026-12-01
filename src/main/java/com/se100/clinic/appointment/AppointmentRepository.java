@@ -48,6 +48,14 @@ interface AppointmentRepository extends JpaRepository<Appointment, Long> {
   @Query("select a from Appointment a where a.id = :id")
   Optional<Appointment> findForUpdateById(Long id);
 
+  /** As {@link #findForUpdateById}, found by public id and only when it is this patient's. */
+  @Lock(LockModeType.PESSIMISTIC_WRITE)
+  @Query("select a from Appointment a where a.publicId = :publicId and a.patientId = :patientId")
+  Optional<Appointment> findForUpdateByPublicIdAndPatientId(UUID publicId, Long patientId);
+
+  @Query("select a.publicId from Appointment a where a.id = :id and a.patientId = :patientId")
+  Optional<UUID> findPublicId(Long id, Long patientId);
+
   Optional<Appointment> findByPublicId(UUID publicId);
 
   Optional<Appointment> findByPublicIdAndPatientId(UUID publicId, Long patientId);

@@ -34,6 +34,12 @@ public class PatientBookingService {
         .map(BookingProfile::from);
   }
 
+  /** The name printed on documents made out to the patient. */
+  @Transactional(readOnly = true)
+  public String fullName(Long patientId) {
+    return entityManager.find(Patient.class, patientId).getFullName();
+  }
+
   private Optional<BookingProfile> findForUser(Long userId, LockModeType lock) {
     return entityManager
         .createQuery("select p from Patient p where p.userId = :userId", Patient.class)

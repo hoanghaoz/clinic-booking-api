@@ -6,6 +6,7 @@ import org.springframework.http.HttpStatus;
 public enum ReservationErrorCode implements ErrorCode {
   APPOINTMENT_NOT_FOUND(HttpStatus.NOT_FOUND),
   APPOINTMENT_NOT_BOOKABLE(HttpStatus.CONFLICT),
+  APPOINTMENT_NOT_PAYABLE(HttpStatus.CONFLICT),
   APPOINTMENT_NOT_RELEASABLE(HttpStatus.CONFLICT),
   APPOINTMENT_CHANGED(HttpStatus.CONFLICT),
   APPOINTMENT_ALREADY_RESERVED(HttpStatus.CONFLICT),

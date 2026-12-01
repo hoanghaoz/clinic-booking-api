@@ -75,7 +75,12 @@ Lịch `HELD` chưa được xác nhận sau hạn giữ chỗ thêm 15 phút s�
 phút. 15 phút này dành cho kết quả của khoản thanh toán thực hiện sát hạn; trong
 thời gian đó khung giờ vẫn được giữ.
 
-Chưa bật tỷ lệ lớn hơn 0 lúc này: chưa có luồng trả tạm ứng.
+`POST /api/v1/payments/vnpay` với `{"appointmentPublicId":"<uuid>"}` tạo trang
+thanh toán VNPAY cho phần tạm ứng còn thiếu. Bật tỷ lệ lớn hơn 0 thì phải đặt
+`VNP_TMNCODE` và `VNP_HASH_SECRET`, nếu không ứng dụng không khởi động.
+
+Chưa bật tỷ lệ lớn hơn 0 lúc này: backend chưa nhận được kết quả thanh toán nên
+lịch đã trả tiền vẫn không được xác nhận.
 
 Backend kiểm tra hồ sơ, quyền đặt, giới hạn ngày, tuổi vào ngày khám, giới tính,
 phiên bản gói, trùng giờ và hai cơ sở trong cùng ngày/ca. Khi xác nhận, giao
