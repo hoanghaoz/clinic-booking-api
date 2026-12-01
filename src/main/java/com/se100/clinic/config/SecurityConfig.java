@@ -91,8 +91,11 @@ public class SecurityConfig {
               auth.requestMatchers(PUBLIC_ENDPOINTS).permitAll();
               auth.requestMatchers("/api/v1/appointments", "/api/v1/appointments/**")
                   .authenticated();
-              // VNPAY's servers have no token; the call is checked by its signature.
-              auth.requestMatchers(HttpMethod.GET, "/api/v1/payments/vnpay/ipn").permitAll();
+              // VNPAY's servers have no token, and the browser coming back from VNPAY may have lost
+              // its session. Both calls are checked by their signature.
+              auth.requestMatchers(
+                      HttpMethod.GET, "/api/v1/payments/vnpay/ipn", "/api/v1/payments/vnpay/return")
+                  .permitAll();
               auth.requestMatchers("/api/v1/payments", "/api/v1/payments/**").authenticated();
               auth.requestMatchers("/api/v1/notifications", "/api/v1/notifications/**")
                   .authenticated();

@@ -13,3 +13,6 @@ app:
   booking:
     # Tests run the job themselves.
     hold-expiry-cron: "-"
+  payment:
+    vnpay:
+      query-cron: "-"

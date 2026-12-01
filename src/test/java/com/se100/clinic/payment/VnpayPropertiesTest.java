@@ -3,6 +3,7 @@ package com.se100.clinic.payment;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
+import java.time.Duration;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.env.YamlPropertySourceLoader;
@@ -22,6 +23,8 @@ class VnpayPropertiesTest {
     assertThat(properties.payUrl()).isEqualTo("https://sandbox.vnpayment.vn/paymentv2/vpcpay.html");
     assertThat(properties.apiUrl())
         .isEqualTo("https://sandbox.vnpayment.vn/merchant_webapi/api/transaction");
+    assertThat(properties.connectTimeout()).isEqualTo(Duration.ofSeconds(10));
+    assertThat(properties.readTimeout()).isEqualTo(Duration.ofSeconds(30));
   }
 
   @Test
@@ -45,20 +48,24 @@ class VnpayPropertiesTest {
                 "https://pay.example",
                 "https://api.example",
                 "https://web.example/return",
-                "10.0.0.5"));
+                "10.0.0.5",
+                Duration.ofSeconds(10),
+                Duration.ofSeconds(30)));
     assertThat(properties.configured()).isTrue();
   }
 
   @Test
   void configured_shouldNeedBothCredentials() {
-    assertThat(new VnpayProperties("TESTTMN1", " ", "p", "a", "r", "i").configured()).isFalse();
-    assertThat(new VnpayProperties("", "secret", "p", "a", "r", "i").configured()).isFalse();
+    assertThat(new VnpayProperties("TESTTMN1", " ", "p", "a", "r", "i", null, null).configured())
+        .isFalse();
+    assertThat(new VnpayProperties("", "secret", "p", "a", "r", "i", null, null).configured())
+        .isFalse();
   }
 
   @Test
   void toString_shouldNotRevealTheSecret() {
     VnpayProperties properties =
-        new VnpayProperties("TESTTMN1", "very-secret-value", "p", "a", "r", "i");
+        new VnpayProperties("TESTTMN1", "very-secret-value", "p", "a", "r", "i", null, null);
 
     assertThat(properties.toString()).contains("TESTTMN1").doesNotContain("very-secret-value");
   }

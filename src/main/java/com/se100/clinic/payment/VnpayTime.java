@@ -26,4 +26,9 @@ final class VnpayTime {
   static Instant parse(String value) {
     return LocalDateTime.parse(value, FORMAT).toInstant(GMT_PLUS_7);
   }
+
+  /** For a date VNPAY may leave out, such as the pay date. */
+  static Instant parseOr(String value, Instant absent) {
+    return value == null || value.isBlank() ? absent : parse(value);
+  }
 }

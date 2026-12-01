@@ -31,6 +31,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.stream.Stream;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -48,6 +49,7 @@ class AppointmentManagementService {
   private final ScheduleService schedules;
   private final ScheduleAvailabilityService availability;
   private final EntityManager em;
+  private final ApplicationEventPublisher events;
   private final ZoneId timezone;
 
   AppointmentManagementService(
@@ -60,6 +62,7 @@ class AppointmentManagementService {
       ScheduleService schedules,
       ScheduleAvailabilityService availability,
       EntityManager em,
+      ApplicationEventPublisher events,
       @Value("${app.timezone}") String timezone) {
     this.queries = queries;
     this.appointments = appointments;
@@ -70,6 +73,7 @@ class AppointmentManagementService {
     this.schedules = schedules;
     this.availability = availability;
     this.em = em;
+    this.events = events;
     this.timezone = ZoneId.of(timezone);
   }
 
@@ -138,8 +142,9 @@ class AppointmentManagementService {
     return booking.bookAtDesk(patient, employee, request.booking());
   }
 
+  /** The caller reads the result after the commit, when listeners have written theirs. */
   @Transactional
-  Detail change(Long user, boolean atDesk, UUID id, ChangeRequest request) {
+  void change(Long user, boolean atDesk, UUID id, ChangeRequest request) {
     Long employee = atDesk ? staffId(user) : null;
     Appointment current = appointment(id);
     if (atDesk) {
@@ -178,16 +183,21 @@ class AppointmentManagementService {
     }
     long hours = queries.cancellationHours(current.getId());
     boolean late = now.isAfter(current.getStartAt().minus(Duration.ofHours(hours)));
+    // Staff cancel for the clinic unless they say the patient asked for it.
+    boolean byClinic = atDesk && !Boolean.TRUE.equals(request.requestedByPatient());
     AppointmentHistory history = before(current, employee, request.reason());
     switch (request.action()) {
       case CANCEL -> {
         current.setStatus(AppointmentStatus.CANCELLED);
         current.setHoldExpiresAt(null);
-        history.setAction(late ? AppointmentAction.LATE_CANCELLED : AppointmentAction.CANCELLED);
+        // The notice period binds the patient; the clinic is never late.
+        history.setAction(
+            late && !byClinic ? AppointmentAction.LATE_CANCELLED : AppointmentAction.CANCELLED);
+        history.setRequestedByPatient(atDesk && !byClinic);
         reservations.release(current.getId());
       }
       case CONFIRM -> {
-        if (current.getStatus() == AppointmentStatus.CONFIRMED) return fresh(id, employee);
+        if (current.getStatus() == AppointmentStatus.CONFIRMED) return;
         if (!queries.hasReservations(current.getId())) reservations.reserve(current.getId());
         current.setStatus(AppointmentStatus.CONFIRMED);
         current.setHoldExpiresAt(null);
@@ -195,7 +205,7 @@ class AppointmentManagementService {
       }
       case RESCHEDULE -> {
         if (oldSchedule.equals(destination) && current.getStartAt().equals(request.startAt())) {
-          return fresh(id, employee);
+          return;
         }
         if (late && !atDesk) {
           throw new ConflictException(
@@ -222,7 +232,12 @@ class AppointmentManagementService {
     history.setNewEndAt(current.getEndAt());
     em.persist(history);
     em.flush();
-    return fresh(id, employee);
+    if (request.action() == Action.CANCEL) {
+      // The clinic returns the whole deposit whatever the policy says about the patient.
+      int refundPercent = byClinic ? 100 : late ? 0 : queries.refundPercent(current.getId());
+      events.publishEvent(
+          new AppointmentCancelled(current.getId(), history.getId(), byClinic, refundPercent));
+    }
   }
 
   private Detail fresh(UUID id, Long employee) {

@@ -112,4 +112,11 @@ class Payment {
       updatable = false,
       columnDefinition = "timestamptz")
   private Instant createdAt;
+
+  /** Whether {@code sent}, an amount as VNPAY writes it (times 100), is this payment's amount. */
+  boolean matchesVnpayAmount(String sent) {
+    return sent != null
+        && sent.matches("[0-9]{1,18}")
+        && new BigDecimal(sent).compareTo(amount.movePointRight(2)) == 0;
+  }
 }

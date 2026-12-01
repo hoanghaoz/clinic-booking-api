@@ -51,4 +51,17 @@ class PaymentNotConfiguredIntegrationTest extends AbstractIntegrationTest {
     assertThat(response.getStatusCode().value()).isEqualTo(503);
     assertThat(response.getBody()).containsEntry("code", "PAYMENT_GATEWAY_NOT_CONFIGURED");
   }
+
+  @Test
+  void returningFromVnpay_shouldAnswerServiceUnavailable() {
+    var response =
+        restTemplate.exchange(
+            "/api/v1/payments/vnpay/return?vnp_TxnRef=any&vnp_SecureHash=ab",
+            HttpMethod.GET,
+            null,
+            new ParameterizedTypeReference<Map<String, Object>>() {});
+
+    assertThat(response.getStatusCode().value()).isEqualTo(503);
+    assertThat(response.getBody()).containsEntry("code", "PAYMENT_GATEWAY_NOT_CONFIGURED");
+  }
 }

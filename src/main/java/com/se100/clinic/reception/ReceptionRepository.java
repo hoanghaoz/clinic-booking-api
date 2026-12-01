@@ -273,9 +273,12 @@ class ReceptionRepository {
                a.package_version_id, a.service_id,
                a.price_snapshot, a.deposit_required,
                coalesce((
-                 select sum(pay.amount)
+                 select sum(pay.amount - coalesce(rf.amount, 0))
                  from invoices inv
                  join payments pay on pay.invoice_id = inv.id
+                 -- At most one refund of a payment is waiting or done.
+                 left join refunds rf
+                   on rf.payment_id = pay.id and rf.status in ('PENDING', 'SUCCEEDED')
                  where inv.appointment_id = a.id
                    and inv.status <> 'VOID'
                    and pay.status = 'SUCCEEDED'

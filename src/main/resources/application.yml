@@ -98,6 +98,9 @@ app:
       return-url: ${VNP_RETURN_URL:http://localhost:5173/payment/return}
       # Address of this server, sent with query and refund requests.
       server-ip: ${VNP_SERVER_IP:127.0.0.1}
+      # Limits of one call to the query and refund API.
+      connect-timeout: 10s
+      read-timeout: 30s
 
 management:
   endpoints:

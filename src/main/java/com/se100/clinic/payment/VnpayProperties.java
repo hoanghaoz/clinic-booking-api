@@ -1,5 +1,6 @@
 package com.se100.clinic.payment;
 
+import java.time.Duration;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.util.StringUtils;
 
@@ -11,7 +12,9 @@ record VnpayProperties(
     String payUrl,
     String apiUrl,
     String returnUrl,
-    String serverIp) {
+    String serverIp,
+    Duration connectTimeout,
+    Duration readTimeout) {
 
   boolean configured() {
     return StringUtils.hasText(tmnCode) && StringUtils.hasText(hashSecret);
