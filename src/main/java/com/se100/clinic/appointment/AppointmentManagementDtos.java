@@ -1,5 +1,6 @@
 package com.se100.clinic.appointment;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
@@ -27,7 +28,13 @@ final class AppointmentManagementDtos {
       @NotNull Action action,
       UUID schedulePublicId,
       Instant startAt,
-      @Size(max = 500) String reason) {}
+      @Size(max = 500) String reason,
+      @Schema(
+              description =
+                  "Chỉ dùng khi nhân viên hủy: true nếu hủy theo yêu cầu của bệnh nhân, khi đó áp"
+                      + " dụng mốc hủy muộn và tỷ lệ hoàn cọc của bệnh nhân. Bỏ trống hoặc false là"
+                      + " phòng khám hủy, hoàn toàn bộ cọc")
+          Boolean requestedByPatient) {}
 
   record DeskBookingRequest(
       @NotNull UUID patientPublicId, @NotNull @Valid BookingDtos.CreateRequest booking) {}

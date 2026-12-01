@@ -99,9 +99,24 @@ cọc đã được trả đủ. Giao dịch vẫn `SUCCEEDED`, và trong cùng 
 ghi một yêu cầu hoàn `PENDING` bằng toàn bộ số tiền (lý do `OTHER`, trả trùng là
 `OVERPAYMENT`) rồi trả `00`.
 
+Hủy một lịch đã trả cọc: trong cùng transaction với việc hủy, backend ghi yêu
+cầu hoàn `PENDING`.
+
+| Ai hủy | Hoàn | Lý do |
+|---|---|---|
+| Bệnh nhân, đúng hạn | Theo tỷ lệ trong chính sách đã lưu cùng lịch, làm tròn xuống đến đồng | `EARLY_CANCELLATION` |
+| Bệnh nhân, muộn | Không hoàn | |
+| Phòng khám (nhân viên), bất kỳ lúc nào trước giờ khám | Toàn bộ | `OTHER` |
+
+Nhân viên gửi `requestedByPatient: true` khi hủy theo yêu cầu của bệnh nhân (ví dụ
+gọi đến quầy); khi đó áp dụng hai dòng của bệnh nhân.
+
+Tiền về sau khi lịch đã hủy thì hoàn toàn bộ, kể cả bệnh nhân hủy muộn.
+`depositPaid` và `paidAmount` của quầy tiếp đón đã trừ các khoản đang chờ hoàn
+hoặc đã hoàn.
+
 Chỉ bật tỷ lệ lớn hơn 0 khi thử nghiệm. Backend chưa hỏi lại kết quả bị mất và
-chưa gửi yêu cầu hoàn sang VNPAY. `depositPaid` ở API quản lý lịch hẹn còn tính
-cả khoản đang chờ hoàn.
+chưa gửi yêu cầu hoàn sang VNPAY.
 
 Backend kiểm tra hồ sơ, quyền đặt, giới hạn ngày, tuổi vào ngày khám, giới tính,
 phiên bản gói, trùng giờ và hai cơ sở trong cùng ngày/ca. Khi xác nhận, giao

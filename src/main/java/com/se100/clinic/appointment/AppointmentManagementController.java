@@ -74,7 +74,9 @@ class AppointmentManagementController {
       @AuthenticationPrincipal Jwt jwt,
       @PathVariable UUID id,
       @Valid @RequestBody ChangeRequest request) {
-    return ApiResult.of(service.change(userId(jwt), false, id, request));
+    Long user = userId(jwt);
+    service.change(user, false, id, request);
+    return ApiResult.of(service.detail(user, false, id));
   }
 
   @GetMapping("/me/{id}/availability")
@@ -125,7 +127,9 @@ class AppointmentManagementController {
       @AuthenticationPrincipal Jwt jwt,
       @PathVariable UUID id,
       @Valid @RequestBody ChangeRequest request) {
-    return ApiResult.of(service.change(userId(jwt), true, id, request));
+    Long user = userId(jwt);
+    service.change(user, true, id, request);
+    return ApiResult.of(service.detail(user, true, id));
   }
 
   @GetMapping("/manage/availability")

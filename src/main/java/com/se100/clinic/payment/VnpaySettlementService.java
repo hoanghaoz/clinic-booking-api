@@ -5,7 +5,6 @@ import com.se100.clinic.appointment.AppointmentDepositService.ArrivedDeposit;
 import com.se100.clinic.payment.enums.RefundReason;
 import com.se100.clinic.payment.enums.TransactionStatus;
 import java.math.BigDecimal;
-import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -22,6 +21,7 @@ class VnpaySettlementService {
 
   private final PaymentRepository payments;
   private final RefundRepository refunds;
+  private final RefundQueue refundQueue;
   private final AppointmentDepositService deposits;
 
   /**
@@ -75,23 +75,9 @@ class VnpaySettlementService {
     return true;
   }
 
-  /**
-   * Records that the whole payment has to go back; it is sent to VNPAY later. Written in the same
-   * transaction as the success, so received money is never left without its refund.
-   */
+  /** In the same transaction as the success, so the money is never left without its refund. */
   private void refundInFull(Payment payment, RefundReason reason, String description) {
-    String reference = UUID.randomUUID().toString().replace("-", "");
-    Refund refund = new Refund();
-    refund.setCode("RF-" + reference);
-    refund.setPayment(payment);
-    refund.setReason(reason);
-    refund.setDescription(description);
-    refund.setAmount(payment.getAmount());
-    refund.setProvider(PaymentService.PROVIDER);
-    refund.setIdempotencyKey(reference);
-    refunds.save(refund);
-    log.warn(
-        "Payment {} is to be refunded in full, reason {}", payment.getProviderReference(), reason);
+    refundQueue.add(payment, payment.getAmount(), reason, description, null);
   }
 
   private boolean move(

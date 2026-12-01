@@ -3,13 +3,9 @@ package com.se100.clinic.payment;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.math.BigDecimal;
-import java.net.URI;
-import java.net.URLDecoder;
-import java.nio.charset.StandardCharsets;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -17,22 +13,13 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpMethod;
 
 /**
  * The calls VNPAY makes to the server. They are signed here with the test secret; the signing
  * itself is checked against independent vectors in {@code VnpaySignerTest}.
  */
-class VnpayIpnIntegrationTest extends AbstractPaymentIntegrationTest {
-  private static final String IPN = PAYMENTS + "/vnpay/ipn";
-
-  @Autowired private VnpaySigner signer;
-
-  /** A payment the patient has opened on VNPAY. */
-  private record Attempt(Booked booked, String reference, String amountSent) {}
-
+class VnpayIpnIntegrationTest extends AbstractVnpayIntegrationTest {
   @Test
   void successfulPayment_shouldBeRecorded_andConfirmTheAppointment() {
     Attempt attempt = attempt(book(100000));
@@ -458,35 +445,6 @@ class VnpayIpnIntegrationTest extends AbstractPaymentIntegrationTest {
     assertOnePendingRefund(attempt, "OTHER");
   }
 
-  private Attempt attempt(Booked booked) {
-    String url = (String) data(pay(booked.token(), booked.publicId())).get("paymentUrl");
-    Map<String, String> sent = new HashMap<>();
-    for (String pair : URI.create(url).getRawQuery().split("&")) {
-      String[] parts = pair.split("=", 2);
-      sent.put(parts[0], URLDecoder.decode(parts[1], StandardCharsets.UTF_8));
-    }
-    return new Attempt(booked, sent.get("vnp_TxnRef"), sent.get("vnp_Amount"));
-  }
-
-  private static Map<String, String> success(Attempt attempt) {
-    return result(attempt, "00", "00");
-  }
-
-  private static Map<String, String> result(
-      Attempt attempt, String responseCode, String transactionStatus) {
-    Map<String, String> params = new HashMap<>();
-    params.put("vnp_TmnCode", "TESTTMN1");
-    params.put("vnp_Amount", attempt.amountSent());
-    params.put("vnp_BankCode", "NCB");
-    params.put("vnp_OrderInfo", "Dat coc " + attempt.reference());
-    params.put("vnp_PayDate", "20261201100005");
-    params.put("vnp_ResponseCode", responseCode);
-    params.put("vnp_TransactionNo", "14226112");
-    params.put("vnp_TransactionStatus", transactionStatus);
-    params.put("vnp_TxnRef", attempt.reference());
-    return params;
-  }
-
   private static Map<String, String> with(Map<String, String> params, String name, String value) {
     params.put(name, value);
     return params;
@@ -495,44 +453,6 @@ class VnpayIpnIntegrationTest extends AbstractPaymentIntegrationTest {
   private static Map<String, String> without(Map<String, String> params, String name) {
     params.remove(name);
     return params;
-  }
-
-  /** The query string VNPAY would send, signature included. */
-  private String query(Map<String, String> params) {
-    return URI.create(signer.paymentUrl(params)).getRawQuery();
-  }
-
-  private Map<String, String> send(Map<String, String> params) {
-    return sendQuery(query(params));
-  }
-
-  /** No token: VNPAY has none. */
-  private Map<String, String> sendQuery(String query) {
-    var response =
-        restTemplate.exchange(
-            URI.create(IPN + "?" + query),
-            HttpMethod.GET,
-            null,
-            new ParameterizedTypeReference<Map<String, String>>() {});
-    assertThat(response.getStatusCode().value()).isEqualTo(200);
-    return response.getBody();
-  }
-
-  private Map<String, Object> payment(Attempt attempt) {
-    return jdbc.queryForMap(
-        "select * from payments where provider_reference = ?", (Object) attempt.reference());
-  }
-
-  private Map<String, Object> appointment(Booked booked) {
-    return jdbc.queryForMap(
-        "select status, hold_expires_at from appointments where id = ?", booked.id());
-  }
-
-  private List<Map<String, Object>> refunds(Attempt attempt) {
-    return jdbc.queryForList(
-        "select r.* from refunds r join payments p on p.id = r.payment_id"
-            + " where p.provider_reference = ?",
-        attempt.reference());
   }
 
   /** The whole payment, recorded and not yet sent to VNPAY. */
@@ -550,40 +470,11 @@ class VnpayIpnIntegrationTest extends AbstractPaymentIntegrationTest {
                     .containsEntry("refunded_at", null));
   }
 
-  @SuppressWarnings("unchecked")
-  private Map<String, Object> refundSeenByThePatient(Attempt attempt) {
-    var response =
-        request(
-            HttpMethod.GET,
-            PAYMENTS + "/" + payment(attempt).get("public_id"),
-            attempt.booked().token(),
-            null);
-    return (Map<String, Object>) data(response).get("refund");
-  }
-
-  private int confirmations(Booked booked) {
-    return jdbc.queryForObject(
-        "select count(*) from appointment_histories"
-            + " where appointment_id = ? and action = 'CONFIRMED'",
-        Integer.class,
-        booked.id());
-  }
-
   private void assertUntouched(Attempt attempt) {
     assertThat(payment(attempt))
         .containsEntry("status", "PENDING")
         .containsEntry("provider_response_code", null);
     assertThat(appointment(attempt.booked())).containsEntry("status", "HELD");
-  }
-
-  private void lockAppointment(Booked booked) {
-    jdbc.queryForObject(
-        "select id from appointments where id = ? for update", Long.class, booked.id());
-  }
-
-  private void lockPatient(Booked booked) {
-    jdbc.queryForObject(
-        "select id from patients where id = ? for update", Long.class, booked.patientId());
   }
 
   private void expireHold(Booked booked) {

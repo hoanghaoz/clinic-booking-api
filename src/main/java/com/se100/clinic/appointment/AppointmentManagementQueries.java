@@ -57,8 +57,9 @@ class AppointmentManagementQueries {
       select a.public_id, a.code, a.status, a.start_at, a.end_at, a.hold_expires_at,
         c.id clinic_id, c.name clinic_name, d.name doctor_name, p.full_name,
         a.deposit_required, (%s) free_hours,
-        coalesce((select sum(pay.amount) from payments pay
+        coalesce((select sum(pay.amount - coalesce(rf.amount, 0)) from payments pay
           join invoices i on i.id = pay.invoice_id
+          left join refunds rf on rf.payment_id = pay.id and rf.status in ('PENDING', 'SUCCEEDED')
           where i.appointment_id = a.id and pay.kind = 'DEPOSIT' and pay.status = 'SUCCEEDED'), 0)
           deposit_paid
       """
@@ -163,13 +164,13 @@ class AppointmentManagementQueries {
             FIELDS
                 + """
         , a.qr_token_hash is not null has_qr, a.price_snapshot, a.preparation_snapshot,
-        (%s) refund_percent, h.action, h.reason
+        (%s) refund_percent, h.action, h.actor, h.requested_by_patient, h.reason
         """
                     .formatted(POLICY_REFUND)
                 + FROM
                 + """
         left join lateral (
-          select action, reason from appointment_histories h
+          select action, actor, requested_by_patient, reason from appointment_histories h
           where h.appointment_id = a.id and h.action in ('CANCELLED', 'LATE_CANCELLED')
           order by h.id desc limit 1
         ) h on true where a.public_id = :id
@@ -181,10 +182,15 @@ class AppointmentManagementQueries {
             (rs, row) -> {
               Summary summary = summary(rs, now, employee != null);
               String action = rs.getString("action");
-              Integer refund =
-                  action == null
-                      ? null
-                      : "LATE_CANCELLED".equals(action) ? 0 : rs.getInt("refund_percent");
+              Integer refund = null;
+              if ("LATE_CANCELLED".equals(action)) {
+                refund = 0;
+              } else if (action != null) {
+                boolean byClinic =
+                    "STAFF".equals(rs.getString("actor")) && !rs.getBoolean("requested_by_patient");
+                // A cancellation by the clinic returns everything.
+                refund = byClinic ? 100 : rs.getInt("refund_percent");
+              }
               return new Detail(
                   summary,
                   rs.getBoolean("has_qr") ? BookingQr.pngBase64(summary.code()) : null,
@@ -247,6 +253,13 @@ class AppointmentManagementQueries {
     return db.sql("select " + POLICY_HOURS + " from appointments a where a.id = :id")
         .param("id", id)
         .query(Long.class)
+        .single();
+  }
+
+  int refundPercent(Long id) {
+    return db.sql("select " + POLICY_REFUND + " from appointments a where a.id = :id")
+        .param("id", id)
+        .query(Integer.class)
         .single();
   }
 

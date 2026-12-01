@@ -20,6 +20,7 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.hibernate.annotations.ColumnDefault;
 import org.hibernate.annotations.CreationTimestamp;
 
 @Entity
@@ -84,6 +85,11 @@ class AppointmentHistory {
 
   @Column(name = "reason", columnDefinition = "text")
   private String reason;
+
+  /** Staff only: the cancellation was entered for the patient, whose notice period applies. */
+  @Column(name = "requested_by_patient", nullable = false)
+  @ColumnDefault("false")
+  private boolean requestedByPatient;
 
   @CreationTimestamp
   @Column(

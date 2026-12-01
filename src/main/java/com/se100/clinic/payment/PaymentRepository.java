@@ -3,6 +3,7 @@ package com.se100.clinic.payment;
 import com.se100.clinic.payment.enums.TransactionStatus;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -33,6 +34,17 @@ interface PaymentRepository extends JpaRepository<Payment, Long> {
       String responseCode,
       String transactionNo,
       Instant paidAt);
+
+  /** The received deposits of an appointment that have no refund waiting or done. */
+  @Query(
+      """
+      select p from Payment p
+      where p.invoice.appointmentId = :appointmentId and p.kind = 'DEPOSIT'
+        and p.status = 'SUCCEEDED'
+        and not exists (select r.id from Refund r
+          where r.payment = p and r.status in ('PENDING', 'SUCCEEDED'))
+      """)
+  List<Payment> keptDeposits(Long appointmentId);
 
   /** Deposit money that arrived for an appointment, before any refund is taken off. */
   @Query(

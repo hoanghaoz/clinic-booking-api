@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.se100.clinic.AbstractIntegrationTest;
 import com.se100.clinic.ScheduleTestData;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.sql.Timestamp;
@@ -275,6 +276,50 @@ class ReceptionIntegrationTest extends AbstractIntegrationTest {
           name,
           quantity,
           position);
+    }
+
+    long insertInvoice(long appointmentId) {
+      return jdbc.queryForObject(
+          """
+          insert into invoices (public_id, code, appointment_id, buyer_name_snapshot, subtotal,
+            total_amount)
+          values (?, ?, ?, 'Test patient', 1500000, 1500000) returning id
+          """,
+          Long.class,
+          UUID.randomUUID(),
+          "HD-" + UUID.randomUUID().toString().replace("-", ""),
+          appointmentId);
+    }
+
+    long insertPaidDeposit(long invoiceId, long amount) {
+      String reference = UUID.randomUUID().toString().replace("-", "");
+      return jdbc.queryForObject(
+          """
+          insert into payments (public_id, receipt_code, invoice_id, kind, method, amount, status,
+            idempotency_key)
+          values (?, ?, ?, 'DEPOSIT', 'CASH', ?, 'SUCCEEDED', ?) returning id
+          """,
+          Long.class,
+          UUID.randomUUID(),
+          "PT-" + reference,
+          invoiceId,
+          amount,
+          reference);
+    }
+
+    void insertRefund(long paymentId, long amount, String status) {
+      String reference = UUID.randomUUID().toString().replace("-", "");
+      jdbc.update(
+          """
+          insert into refunds (public_id, code, payment_id, reason, amount, status, idempotency_key)
+          values (?, ?, ?, 'OTHER', ?, ?, ?)
+          """,
+          UUID.randomUUID(),
+          "RF-" + reference,
+          paymentId,
+          amount,
+          status,
+          reference);
     }
 
     String roomPublicId(long roomId) {
@@ -595,5 +640,43 @@ class ReceptionIntegrationTest extends AbstractIntegrationTest {
             Integer.class,
             apptConcurrent.id());
     assertThat(visitCount).isEqualTo(1);
+  }
+
+  /** Money waiting for a refund, or already returned, no longer counts as paid. */
+  @Test
+  void lookup_shouldNotCountRefundedMoneyAsPaid() {
+    var f = new Fixture();
+    long patientId =
+        f.insertPatient(
+            "Đỗ Văn E",
+            "0915" + String.format("%06d", Math.abs((f.suffix + "e").hashCode()) % 1_000_000),
+            "079094" + String.format("%06d", Math.abs((f.suffix + "e").hashCode()) % 1_000_000),
+            f.now.plus(90, ChronoUnit.DAYS),
+            null);
+    long schedule =
+        f.insertSchedule(
+            f.doctorId,
+            f.clinicalRoomA,
+            f.today,
+            f.now.minus(30, ChronoUnit.MINUTES),
+            f.now.plus(3, ChronoUnit.HOURS));
+    var appointment =
+        f.insertAppointment(
+            patientId, schedule, null, f.now.plus(15, ChronoUnit.MINUTES), "CONFIRMED");
+    long invoice = f.insertInvoice(appointment.id());
+    // Kept in full.
+    f.insertPaidDeposit(invoice, 100000);
+    // Waiting to go back, returned in part, and a refund that failed.
+    f.insertRefund(f.insertPaidDeposit(invoice, 200000), 200000, "PENDING");
+    f.insertRefund(f.insertPaidDeposit(invoice, 80000), 30000, "SUCCEEDED");
+    f.insertRefund(f.insertPaidDeposit(invoice, 40000), 40000, "FAILED");
+
+    var response =
+        call(HttpMethod.GET, BASE + "/lookup?qr=" + appointment.code(), f.staffAToken, null);
+
+    var card = maps(data(response).get("patients")).getFirst();
+    var item = maps(card.get("appointments")).getFirst();
+    assertThat(new BigDecimal(item.get("paidAmount").toString())).isEqualByComparingTo("190000");
+    assertThat(item).containsEntry("paymentStatus", "PARTIALLY_PAID");
   }
 }
