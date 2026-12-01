@@ -93,6 +93,13 @@ gọi đồng thời.
 | `97` | Sai chữ ký |
 | `99` | Lỗi khi xử lý; VNPAY sẽ gọi lại |
 
+VNPAY trả trình duyệt về trang `VNP_RETURN_URL` của frontend; trang đó chuyển
+nguyên các tham số cho `GET /api/v1/payments/vnpay/return` (công khai, kiểm bằng
+chữ ký). Endpoint chỉ đọc: trả `paymentPublicId`, `status`, `amount` và `refund`
+đã ghi trong cơ sở dữ liệu, dù tham số trên địa chỉ báo gì. Sai chữ ký trả
+`400 PAYMENT_SIGNATURE_INVALID`; không có giao dịch ứng với tham số trả
+`404 PAYMENT_NOT_FOUND`.
+
 Có những khoản backend không giữ lại: tiền về cho lịch đã hủy hoặc đã hết hạn,
 cho lịch giữ chỗ quá hạn mà bệnh nhân đã có lịch khác trùng giờ, hoặc khi tiền
 cọc đã được trả đủ. Giao dịch vẫn `SUCCEEDED`, và trong cùng transaction backend

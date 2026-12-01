@@ -27,13 +27,7 @@ class VnpayIpnService {
     if (!signer.verifyCallback(params)) {
       return IpnResponse.INVALID_SIGNATURE;
     }
-    Optional<Payment> found =
-        Optional.ofNullable(params.get("vnp_TxnRef"))
-            .filter(reference -> vnpay.tmnCode().equals(params.get("vnp_TmnCode")))
-            .flatMap(
-                reference ->
-                    payments.findByProviderAndProviderReference(
-                        PaymentService.PROVIDER, reference));
+    Optional<Payment> found = payments.findForCallback(params, vnpay.tmnCode());
     if (found.isEmpty()) {
       return IpnResponse.ORDER_NOT_FOUND;
     }

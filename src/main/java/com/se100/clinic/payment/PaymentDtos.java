@@ -30,6 +30,18 @@ public final class PaymentDtos {
       Instant paidAt,
       @Schema(description = "Yêu cầu hoàn tiền mới nhất, null khi không có") RefundView refund) {}
 
+  /**
+   * What the page the browser comes back to may show. It needs no login, so it names the payment
+   * and nothing about the patient or the visit.
+   */
+  @Schema(requiredProperties = {"paymentPublicId", "status", "amount"})
+  public record ReturnView(
+      UUID paymentPublicId,
+      @Schema(description = "Trạng thái máy chủ đã ghi, không lấy từ tham số trên địa chỉ")
+          TransactionStatus status,
+      BigDecimal amount,
+      @Schema(description = "Yêu cầu hoàn tiền mới nhất, null khi không có") RefundView refund) {}
+
   @Schema(requiredProperties = {"status", "amount"})
   public record RefundView(TransactionStatus status, BigDecimal amount, Instant refundedAt) {}
 

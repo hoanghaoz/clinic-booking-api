@@ -7,6 +7,7 @@ enum PaymentErrorCode implements ErrorCode {
   PATIENT_PROFILE_REQUIRED(HttpStatus.CONFLICT),
   DEPOSIT_ALREADY_PAID(HttpStatus.CONFLICT),
   PAYMENT_NOT_FOUND(HttpStatus.NOT_FOUND),
+  PAYMENT_SIGNATURE_INVALID(HttpStatus.BAD_REQUEST),
   PAYMENT_GATEWAY_NOT_CONFIGURED(HttpStatus.SERVICE_UNAVAILABLE);
 
   private final HttpStatus status;

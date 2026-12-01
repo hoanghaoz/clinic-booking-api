@@ -4,6 +4,7 @@ import com.se100.clinic.payment.enums.TransactionStatus;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -15,6 +16,14 @@ interface PaymentRepository extends JpaRepository<Payment, Long> {
   Optional<Payment> findByPublicId(UUID publicId);
 
   Optional<Payment> findByProviderAndProviderReference(String provider, String providerReference);
+
+  /** The payment a VNPAY call is about: none when the call names another merchant's terminal. */
+  default Optional<Payment> findForCallback(Map<String, String> params, String tmnCode) {
+    return Optional.ofNullable(params.get("vnp_TxnRef"))
+        .filter(reference -> tmnCode.equals(params.get("vnp_TmnCode")))
+        .flatMap(
+            reference -> findByProviderAndProviderReference(PaymentService.PROVIDER, reference));
+  }
 
   /**
    * Moves a payment on only if it still has the expected status. Returns the number of rows

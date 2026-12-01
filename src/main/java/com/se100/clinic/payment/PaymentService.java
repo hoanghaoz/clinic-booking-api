@@ -6,6 +6,7 @@ import com.se100.clinic.patient.PatientBookingService;
 import com.se100.clinic.patient.PatientBookingService.BookingProfile;
 import com.se100.clinic.payment.PaymentDtos.PaymentView;
 import com.se100.clinic.payment.PaymentDtos.RefundView;
+import com.se100.clinic.payment.PaymentDtos.ReturnView;
 import com.se100.clinic.payment.PaymentDtos.StartedPayment;
 import com.se100.clinic.payment.enums.InvoiceItemType;
 import com.se100.clinic.payment.enums.InvoiceStatus;
@@ -19,6 +20,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.Map;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -34,6 +36,7 @@ class PaymentService {
   private static final Duration PAGE_LIFETIME = Duration.ofMinutes(15);
 
   private final VnpayProperties vnpay;
+  private final VnpaySigner signer;
   private final VnpayPaymentPage page;
   private final AppointmentDepositService deposits;
   private final PatientBookingService patients;
@@ -49,11 +52,7 @@ class PaymentService {
    */
   @Transactional
   StartedPayment startDeposit(Long userId, UUID appointmentPublicId, String clientIp) {
-    if (!vnpay.configured()) {
-      throw new BusinessException(
-          PaymentErrorCode.PAYMENT_GATEWAY_NOT_CONFIGURED,
-          "Thanh toán trực tuyến chưa được cấu hình");
-    }
+    requireGateway();
     Long patientId = patientId(userId);
     DepositRequest deposit = deposits.lockForDeposit(appointmentPublicId, patientId);
     // Read after the lock, so a payment confirmed a moment ago is counted.
@@ -102,11 +101,6 @@ class PaymentService {
         deposits
             .publicIdForPatient(payment.getInvoice().getAppointmentId(), patientId)
             .orElseThrow(PaymentService::notFound);
-    RefundView refund =
-        refunds
-            .findFirstByPaymentIdOrderByIdDesc(payment.getId())
-            .map(r -> new RefundView(r.getStatus(), r.getAmount(), r.getRefundedAt()))
-            .orElse(null);
     return new PaymentView(
         payment.getPublicId(),
         appointment,
@@ -114,7 +108,39 @@ class PaymentService {
         payment.getAmount(),
         payment.getExpiresAt(),
         payment.getPaidAt(),
-        refund);
+        latestRefund(payment));
+  }
+
+  /**
+   * The payment the customer's browser came back from. The parameters only find it: what is shown
+   * is what is already recorded, and nothing is written, because anyone can replay the address.
+   */
+  @Transactional(readOnly = true)
+  ReturnView returned(Map<String, String> params) {
+    requireGateway();
+    if (!signer.verifyCallback(params)) {
+      throw new BusinessException(
+          PaymentErrorCode.PAYMENT_SIGNATURE_INVALID, "Chữ ký của VNPAY không hợp lệ");
+    }
+    Payment payment =
+        payments.findForCallback(params, vnpay.tmnCode()).orElseThrow(PaymentService::notFound);
+    return new ReturnView(
+        payment.getPublicId(), payment.getStatus(), payment.getAmount(), latestRefund(payment));
+  }
+
+  private RefundView latestRefund(Payment payment) {
+    return refunds
+        .findFirstByPaymentIdOrderByIdDesc(payment.getId())
+        .map(r -> new RefundView(r.getStatus(), r.getAmount(), r.getRefundedAt()))
+        .orElse(null);
+  }
+
+  private void requireGateway() {
+    if (!vnpay.configured()) {
+      throw new BusinessException(
+          PaymentErrorCode.PAYMENT_GATEWAY_NOT_CONFIGURED,
+          "Thanh toán trực tuyến chưa được cấu hình");
+    }
   }
 
   /** One invoice per appointment: the caller's lock on the appointment keeps it that way. */
