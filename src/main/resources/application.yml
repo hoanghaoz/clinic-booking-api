@@ -11,6 +11,12 @@ spring:
   jackson:
     time-zone: ${app.timezone}
 
+  task:
+    scheduling:
+      pool:
+        # The default single thread would let one slow job delay all the others.
+        size: 4
+
   datasource:
     url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:clinic_booking}
     username: ${DB_USERNAME:clinic}
@@ -73,6 +79,25 @@ app:
   cors:
     # Danh sách origin được phép gọi API, phân tách bằng dấu phẩy. KHÔNG BAO GIỜ dùng "*".
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://127.0.0.1:5173}
+  booking:
+    # Percent of the booked price an online booking pays before it is confirmed. 0 turns deposits off.
+    deposit-percent: ${DEPOSIT_PERCENT:0}
+    # How long an unpaid online booking holds its slot.
+    hold-duration: 15m
+    # How long after that deadline the slot is released, leaving time for a late payment result.
+    hold-grace: 15m
+  payment:
+    vnpay:
+      # Credentials come from the environment only and have no default. Blank means payments are off.
+      tmn-code: ${VNP_TMNCODE:}
+      hash-secret: ${VNP_HASH_SECRET:}
+      # Sandbox endpoints.
+      pay-url: ${VNP_URL:https://sandbox.vnpayment.vn/paymentv2/vpcpay.html}
+      api-url: ${VNP_API_URL:https://sandbox.vnpayment.vn/merchant_webapi/api/transaction}
+      # Front-end page the customer's browser is sent back to after paying.
+      return-url: ${VNP_RETURN_URL:http://localhost:5173/payment/return}
+      # Address of this server, sent with query and refund requests.
+      server-ip: ${VNP_SERVER_IP:127.0.0.1}
 
 management:
   endpoints:

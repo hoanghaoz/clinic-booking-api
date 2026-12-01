@@ -55,10 +55,27 @@ chọn. Gửi một trong hai lựa chọn sau.
 ```
 
 Response `201` có `Location` trỏ đến phiếu, chứa mã đặt lịch, ảnh QR PNG mã
-hóa Base64, giờ khám, bác sĩ, cơ sở, giá đã chốt, hướng dẫn chuẩn bị và số tạm
-ứng. Khi chưa có chính sách thu tạm ứng, backend xác nhận ngay và ghi số tiền
-tạm ứng bằng 0. QR mã hóa đúng trường `code`. Có thể hiển thị ảnh bằng
+hóa Base64, giờ khám, bác sĩ, cơ sở, giá đã chốt, hướng dẫn chuẩn bị, số tạm
+ứng và hạn giữ chỗ `holdExpiresAt`. QR mã hóa đúng trường `code`. Có thể hiển thị ảnh bằng
 `data:image/png;base64,` nối với `qrPngBase64`.
+
+### Tiền tạm ứng
+
+Biến môi trường `DEPOSIT_PERCENT` (0 đến 100, mặc định 0) là tỷ lệ tạm ứng trên
+giá đã chốt, làm tròn xuống đến đồng. Giá trị ngoài khoảng làm ứng dụng không
+khởi động.
+
+- Số tạm ứng bằng 0: lịch `CONFIRMED` ngay, `holdExpiresAt` là `null`.
+- Số tạm ứng lớn hơn 0: lịch đặt trực tuyến ở trạng thái `HELD`, giữ chỗ 15 phút
+  và không quá giờ khám.
+- Lịch đặt tại quầy luôn `CONFIRMED`, tạm ứng bằng 0.
+
+Lịch `HELD` chưa được xác nhận sau hạn giữ chỗ thêm 15 phút sẽ chuyển
+`EXPIRED`, nhả khung giờ và ghi lịch sử với người thao tác `SYSTEM`. Job chạy mỗi
+phút. 15 phút này dành cho kết quả của khoản thanh toán thực hiện sát hạn; trong
+thời gian đó khung giờ vẫn được giữ.
+
+Chưa bật tỷ lệ lớn hơn 0 lúc này: chưa có luồng trả tạm ứng.
 
 Backend kiểm tra hồ sơ, quyền đặt, giới hạn ngày, tuổi vào ngày khám, giới tính,
 phiên bản gói, trùng giờ và hai cơ sở trong cùng ngày/ca. Khi xác nhận, giao

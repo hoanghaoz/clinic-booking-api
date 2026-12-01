@@ -1,10 +1,12 @@
 package com.se100.clinic.appointment;
 
+import jakarta.persistence.LockModeType;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 
 interface AppointmentRepository extends JpaRepository<Appointment, Long> {
@@ -27,6 +29,24 @@ interface AppointmentRepository extends JpaRepository<Appointment, Long> {
           + " and a.startAt >= :dayStart and a.startAt < :dayEnd")
   List<Long> activeScheduleIds(
       Long patientId, Instant dayStart, Instant dayEnd, Instant now, Long excludedId);
+
+  @Query(
+      "select a.id from Appointment a where a.status = 'HELD' and a.holdExpiresAt < :cutoff"
+          + " order by a.holdExpiresAt, a.id")
+  List<Long> holdsExpiredBefore(Instant cutoff);
+
+  /** Reads the schedule alone, so the appointment itself can first be loaded under its lock. */
+  @Query("select a.scheduleId from Appointment a where a.id = :id")
+  Optional<Long> findScheduleId(Long id);
+
+  /**
+   * Locks the row until the transaction ends. The state is current only when the appointment was
+   * not loaded earlier in the same transaction: otherwise Hibernate keeps the instance it already
+   * has.
+   */
+  @Lock(LockModeType.PESSIMISTIC_WRITE)
+  @Query("select a from Appointment a where a.id = :id")
+  Optional<Appointment> findForUpdateById(Long id);
 
   Optional<Appointment> findByPublicId(UUID publicId);
 

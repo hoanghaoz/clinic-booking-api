@@ -85,6 +85,28 @@ class Refund {
   @Column(name = "refunded_at", columnDefinition = "timestamptz")
   private Instant refundedAt;
 
+  /** Set when a job claims the refund. While set, the request is never sent again. */
+  @Column(name = "requested_at", columnDefinition = "timestamptz")
+  private Instant requestedAt;
+
+  @Column(name = "request_attempts", nullable = false)
+  @ColumnDefault("0")
+  private int requestAttempts;
+
+  /** Earliest next send, after a request that certainly never left. */
+  @Column(name = "next_attempt_at", columnDefinition = "timestamptz")
+  private Instant nextAttemptAt;
+
+  @Column(name = "query_attempts", nullable = false)
+  @ColumnDefault("0")
+  private int queryAttempts;
+
+  @Column(name = "next_query_at", columnDefinition = "timestamptz")
+  private Instant nextQueryAt;
+
+  @Column(name = "failure_note", length = 255)
+  private String failureNote;
+
   @CreationTimestamp
   @Column(
       name = "created_at",
