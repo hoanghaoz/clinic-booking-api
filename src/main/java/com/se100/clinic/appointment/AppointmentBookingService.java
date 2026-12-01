@@ -29,6 +29,7 @@ import jakarta.persistence.EntityManager;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -63,6 +64,7 @@ public class AppointmentBookingService {
   private final DoctorSchedulingService doctors;
   private final FacilitySchedulingService facilities;
   private final EntityManager entityManager;
+  private final BookingProperties properties;
   private final ZoneId zone;
 
   public AppointmentBookingService(
@@ -76,6 +78,7 @@ public class AppointmentBookingService {
       DoctorSchedulingService doctors,
       FacilitySchedulingService facilities,
       EntityManager entityManager,
+      BookingProperties properties,
       @Value("${app.timezone}") String timezone) {
     this.patients = patients;
     this.restrictions = restrictions;
@@ -87,6 +90,7 @@ public class AppointmentBookingService {
     this.doctors = doctors;
     this.facilities = facilities;
     this.entityManager = entityManager;
+    this.properties = properties;
     this.zone = ZoneId.of(timezone);
   }
 
@@ -242,6 +246,9 @@ public class AppointmentBookingService {
     appointment.setPriceSnapshot(product.price());
     appointment.setPreparationSnapshot(product.instruction());
     appointment.setCancellationPolicySnapshot(CANCELLATION_POLICY);
+    if (staffId == null) {
+      holdForDeposit(appointment, now);
+    }
     appointments.save(appointment);
     reservations.reserve(appointment.getId());
     recordCreation(appointment, staffId);
@@ -277,6 +284,16 @@ public class AppointmentBookingService {
                     a.getStatus(),
                     a.getStartAt(),
                     a.getEndAt()));
+  }
+
+  /** An online booking that needs a deposit only holds its slot until the deposit is paid. */
+  private void holdForDeposit(Appointment appointment, Instant now) {
+    BigDecimal deposit = properties.depositFor(appointment.getPriceSnapshot());
+    if (deposit.signum() > 0) {
+      appointment.setStatus(AppointmentStatus.HELD);
+      appointment.setDepositRequired(deposit);
+      appointment.setHoldExpiresAt(properties.holdExpiresAt(now, appointment.getStartAt()));
+    }
   }
 
   private Product lockProduct(CreateRequest request) {
@@ -390,7 +407,7 @@ public class AppointmentBookingService {
       history.setActorPatientId(appointment.getPatientId());
     }
     history.setActorStaffId(staffId);
-    history.setNewStatus(AppointmentStatus.CONFIRMED);
+    history.setNewStatus(appointment.getStatus());
     history.setNewScheduleId(appointment.getScheduleId());
     history.setNewStartAt(appointment.getStartAt());
     history.setNewEndAt(appointment.getEndAt());
@@ -411,6 +428,7 @@ public class AppointmentBookingService {
         doctors.name(schedule.doctorId()),
         appointment.getPriceSnapshot(),
         appointment.getDepositRequired(),
+        appointment.getHoldExpiresAt(),
         appointment.getPreparationSnapshot());
   }
 

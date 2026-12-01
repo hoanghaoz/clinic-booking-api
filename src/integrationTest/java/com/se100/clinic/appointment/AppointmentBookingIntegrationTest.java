@@ -80,6 +80,10 @@ class AppointmentBookingIntegrationTest extends AbstractIntegrationTest {
     String location = booked.getHeaders().getLocation().toString();
     assertThat(booked.getHeaders().getCacheControl()).contains("no-store");
     assertThat(ticket.get("status")).isEqualTo("CONFIRMED");
+    // Deposits are off by default.
+    assertThat(((Number) ticket.get("depositRequired")).longValue()).isZero();
+    assertThat(ticket.containsKey("holdExpiresAt")).isTrue();
+    assertThat(ticket.get("holdExpiresAt")).isNull();
     assertThat(ticket.get("clinicName")).isEqualTo("Test clinic");
     assertThat(ticket.get("doctorName")).isEqualTo("Test doctor");
     assertThat(decodeQr((String) ticket.get("qrPngBase64"))).isEqualTo(code);
