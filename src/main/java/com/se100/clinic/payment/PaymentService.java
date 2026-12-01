@@ -1,0 +1,164 @@
+package com.se100.clinic.payment;
+
+import com.se100.clinic.appointment.AppointmentDepositService;
+import com.se100.clinic.appointment.AppointmentDepositService.DepositRequest;
+import com.se100.clinic.patient.PatientBookingService;
+import com.se100.clinic.patient.PatientBookingService.BookingProfile;
+import com.se100.clinic.payment.PaymentDtos.PaymentView;
+import com.se100.clinic.payment.PaymentDtos.RefundView;
+import com.se100.clinic.payment.PaymentDtos.StartedPayment;
+import com.se100.clinic.payment.enums.InvoiceItemType;
+import com.se100.clinic.payment.enums.InvoiceStatus;
+import com.se100.clinic.payment.enums.PaymentKind;
+import com.se100.clinic.payment.enums.PaymentMethod;
+import com.se100.clinic.shared.error.BusinessException;
+import com.se100.clinic.shared.error.ConflictException;
+import com.se100.clinic.shared.error.NotFoundException;
+import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.UUID;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+@RequiredArgsConstructor
+class PaymentService {
+
+  static final String PROVIDER = "VNPAY";
+
+  /** The longest a payment page stays open. */
+  private static final Duration PAGE_LIFETIME = Duration.ofMinutes(15);
+
+  private final VnpayProperties vnpay;
+  private final VnpayPaymentPage page;
+  private final AppointmentDepositService deposits;
+  private final PatientBookingService patients;
+  private final InvoiceRepository invoices;
+  private final InvoiceItemRepository invoiceItems;
+  private final PaymentRepository payments;
+  private final RefundRepository refunds;
+  private final Clock clock;
+
+  /**
+   * Records a new attempt to pay what is left of the deposit and returns its payment page. The
+   * money is confirmed later, by VNPAY calling the server.
+   */
+  @Transactional
+  StartedPayment startDeposit(Long userId, UUID appointmentPublicId, String clientIp) {
+    if (!vnpay.configured()) {
+      throw new BusinessException(
+          PaymentErrorCode.PAYMENT_GATEWAY_NOT_CONFIGURED,
+          "Thanh toán trực tuyến chưa được cấu hình");
+    }
+    Long patientId = patientId(userId);
+    DepositRequest deposit = deposits.lockForDeposit(appointmentPublicId, patientId);
+    // Read after the lock, so a payment confirmed a moment ago is counted.
+    BigDecimal paid =
+        payments
+            .receivedDeposit(deposit.appointmentId())
+            .subtract(refunds.returnedDeposit(deposit.appointmentId()));
+    BigDecimal due = deposit.depositRequired().subtract(paid);
+    if (due.signum() <= 0) {
+      throw new ConflictException(
+          PaymentErrorCode.DEPOSIT_ALREADY_PAID, "Lịch hẹn đã trả đủ tiền cọc");
+    }
+
+    Instant now = clock.instant().truncatedTo(ChronoUnit.SECONDS);
+    Instant latest = now.plus(PAGE_LIFETIME);
+    Instant expiresAt =
+        (deposit.payBefore().isBefore(latest) ? deposit.payBefore() : latest)
+            .truncatedTo(ChronoUnit.SECONDS);
+    String reference = randomReference();
+
+    Payment payment = new Payment();
+    payment.setReceiptCode("PT-" + reference);
+    payment.setInvoice(openInvoice(deposit, patientId));
+    payment.setKind(PaymentKind.DEPOSIT);
+    payment.setMethod(PaymentMethod.BANK_CARD);
+    payment.setAmount(due);
+    payment.setProvider(PROVIDER);
+    payment.setProviderReference(reference);
+    payment.setIdempotencyKey(reference);
+    payment.setVnpCreateDate(VnpayTime.format(now));
+    payment.setExpiresAt(expiresAt);
+    payments.save(payment);
+
+    return new StartedPayment(
+        payment.getPublicId(),
+        page.url(reference, due, payment.getVnpCreateDate(), expiresAt, clientIp),
+        due,
+        expiresAt);
+  }
+
+  @Transactional(readOnly = true)
+  PaymentView view(Long userId, UUID publicId) {
+    Long patientId = patientId(userId);
+    Payment payment = payments.findByPublicId(publicId).orElseThrow(PaymentService::notFound);
+    UUID appointment =
+        deposits
+            .publicIdForPatient(payment.getInvoice().getAppointmentId(), patientId)
+            .orElseThrow(PaymentService::notFound);
+    RefundView refund =
+        refunds
+            .findFirstByPaymentIdOrderByIdDesc(payment.getId())
+            .map(r -> new RefundView(r.getStatus(), r.getAmount(), r.getRefundedAt()))
+            .orElse(null);
+    return new PaymentView(
+        payment.getPublicId(),
+        appointment,
+        payment.getStatus(),
+        payment.getAmount(),
+        payment.getExpiresAt(),
+        payment.getPaidAt(),
+        refund);
+  }
+
+  /** One invoice per appointment: the caller's lock on the appointment keeps it that way. */
+  private Invoice openInvoice(DepositRequest deposit, Long patientId) {
+    return invoices
+        .findFirstByAppointmentIdAndStatusNotOrderById(deposit.appointmentId(), InvoiceStatus.VOID)
+        .orElseGet(() -> createInvoice(deposit, patientId));
+  }
+
+  private Invoice createInvoice(DepositRequest deposit, Long patientId) {
+    Invoice invoice = new Invoice();
+    invoice.setCode("HD-" + randomReference());
+    invoice.setAppointmentId(deposit.appointmentId());
+    invoice.setBuyerNameSnapshot(patients.fullName(patientId));
+    invoice.setSubtotal(deposit.price());
+    invoice.setTotalAmount(deposit.price());
+    invoices.save(invoice);
+
+    InvoiceItem fee = new InvoiceItem();
+    fee.setInvoice(invoice);
+    fee.setType(InvoiceItemType.BASE_FEE);
+    fee.setChargeKey("APPOINTMENT:" + deposit.appointmentId());
+    fee.setDescriptionSnapshot("Phí khám theo lịch hẹn");
+    fee.setUnitPrice(deposit.price());
+    fee.setLineTotal(deposit.price());
+    invoiceItems.save(fee);
+    return invoice;
+  }
+
+  private Long patientId(Long userId) {
+    return patients
+        .forUser(userId)
+        .map(BookingProfile::id)
+        .orElseThrow(
+            () ->
+                new ConflictException(
+                    PaymentErrorCode.PATIENT_PROFILE_REQUIRED, "Cần liên kết hồ sơ bệnh nhân"));
+  }
+
+  private static String randomReference() {
+    return UUID.randomUUID().toString().replace("-", "");
+  }
+
+  private static NotFoundException notFound() {
+    return new NotFoundException(PaymentErrorCode.PAYMENT_NOT_FOUND, "Không tìm thấy giao dịch");
+  }
+}

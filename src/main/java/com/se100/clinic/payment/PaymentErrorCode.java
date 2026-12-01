@@ -1,0 +1,22 @@
+package com.se100.clinic.payment;
+
+import com.se100.clinic.shared.error.ErrorCode;
+import org.springframework.http.HttpStatus;
+
+enum PaymentErrorCode implements ErrorCode {
+  PATIENT_PROFILE_REQUIRED(HttpStatus.CONFLICT),
+  DEPOSIT_ALREADY_PAID(HttpStatus.CONFLICT),
+  PAYMENT_NOT_FOUND(HttpStatus.NOT_FOUND),
+  PAYMENT_GATEWAY_NOT_CONFIGURED(HttpStatus.SERVICE_UNAVAILABLE);
+
+  private final HttpStatus status;
+
+  PaymentErrorCode(HttpStatus status) {
+    this.status = status;
+  }
+
+  @Override
+  public HttpStatus status() {
+    return status;
+  }
+}

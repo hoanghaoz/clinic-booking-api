@@ -75,7 +75,27 @@ Lịch `HELD` chưa được xác nhận sau hạn giữ chỗ thêm 15 phút s�
 phút. 15 phút này dành cho kết quả của khoản thanh toán thực hiện sát hạn; trong
 thời gian đó khung giờ vẫn được giữ.
 
-Chưa bật tỷ lệ lớn hơn 0 lúc này: chưa có luồng trả tạm ứng.
+`POST /api/v1/payments/vnpay` với `{"appointmentPublicId":"<uuid>"}` tạo trang
+thanh toán VNPAY cho phần tạm ứng còn thiếu. Bật tỷ lệ lớn hơn 0 thì phải đặt
+`VNP_TMNCODE` và `VNP_HASH_SECRET`, nếu không ứng dụng không khởi động.
+
+VNPAY báo kết quả qua `GET /api/v1/payments/vnpay/ipn` (công khai, kiểm bằng chữ
+ký). Trả đủ cọc thì lịch `HELD` chuyển `CONFIRMED` và ghi lịch sử với người thao
+tác `SYSTEM`. Mỗi lần thanh toán chỉ được ghi nhận một lần, dù VNPAY gọi lặp hay
+gọi đồng thời.
+
+| `RspCode` | Khi nào |
+|---|---|
+| `00` | Đã ghi nhận kết quả |
+| `01` | Không tìm thấy giao dịch, hoặc sai mã terminal |
+| `02` | Giao dịch đã được xử lý |
+| `04` | Sai số tiền |
+| `97` | Sai chữ ký |
+| `99` | Lỗi khi xử lý; VNPAY sẽ gọi lại |
+
+Chỉ bật tỷ lệ lớn hơn 0 khi thử nghiệm. Backend chưa hỏi lại kết quả bị mất và
+chưa hoàn tiền. Tiền về cho lịch đã đóng hoặc trả trùng hiện trả `99`, giao dịch
+giữ `PENDING`.
 
 Backend kiểm tra hồ sơ, quyền đặt, giới hạn ngày, tuổi vào ngày khám, giới tính,
 phiên bản gói, trùng giờ và hai cơ sở trong cùng ngày/ca. Khi xác nhận, giao
