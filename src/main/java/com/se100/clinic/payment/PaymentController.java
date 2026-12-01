@@ -5,10 +5,14 @@ import com.se100.clinic.auth.AuthenticatedUserService;
 import com.se100.clinic.payment.PaymentDtos.PaymentView;
 import com.se100.clinic.payment.PaymentDtos.StartRequest;
 import com.se100.clinic.payment.PaymentDtos.StartedPayment;
+import com.se100.clinic.shared.api.ApiDocs;
 import com.se100.clinic.shared.api.ApiResult;
 import com.se100.clinic.shared.error.BusinessException;
 import com.se100.clinic.shared.error.CommonErrorCode;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
@@ -40,6 +44,25 @@ class PaymentController {
 
   @PostMapping("/vnpay")
   @Operation(summary = "Tạo một lần trả tiền cọc và nhận trang thanh toán VNPAY")
+  @ApiResponse(
+      responseCode = "201",
+      description = "Đã tạo; header Location trỏ tới lần thanh toán",
+      useReturnTypeSchema = true)
+  @ApiResponse(
+      responseCode = "404",
+      description = "APPOINTMENT_NOT_FOUND — lịch không tồn tại hoặc của người khác",
+      content =
+          @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.ERROR_SCHEMA)))
+  @ApiResponse(
+      responseCode = "409",
+      description = "APPOINTMENT_NOT_PAYABLE, DEPOSIT_ALREADY_PAID hoặc PATIENT_PROFILE_REQUIRED",
+      content =
+          @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.ERROR_SCHEMA)))
+  @ApiResponse(
+      responseCode = "503",
+      description = "PAYMENT_GATEWAY_NOT_CONFIGURED — chưa cấu hình VNPAY",
+      content =
+          @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.ERROR_SCHEMA)))
   ResponseEntity<ApiResult<StartedPayment>> start(
       @AuthenticationPrincipal Jwt jwt,
       @Valid @RequestBody StartRequest request,
@@ -53,6 +76,17 @@ class PaymentController {
 
   @GetMapping("/{publicId}")
   @Operation(summary = "Xem trạng thái một lần thanh toán của chính bệnh nhân")
+  @ApiResponse(responseCode = "200", description = "Thành công", useReturnTypeSchema = true)
+  @ApiResponse(
+      responseCode = "404",
+      description = "PAYMENT_NOT_FOUND — giao dịch không tồn tại hoặc của người khác",
+      content =
+          @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.ERROR_SCHEMA)))
+  @ApiResponse(
+      responseCode = "409",
+      description = "PATIENT_PROFILE_REQUIRED — chưa liên kết hồ sơ bệnh nhân",
+      content =
+          @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.ERROR_SCHEMA)))
   ResponseEntity<ApiResult<PaymentView>> view(
       @AuthenticationPrincipal Jwt jwt, @PathVariable UUID publicId) {
     return ResponseEntity.ok()
