@@ -1,5 +1,6 @@
 package com.se100.clinic.payment;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.se100.clinic.payment.enums.TransactionStatus;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotNull;
@@ -31,4 +32,15 @@ public final class PaymentDtos {
 
   @Schema(requiredProperties = {"status", "amount"})
   public record RefundView(TransactionStatus status, BigDecimal amount, Instant refundedAt) {}
+
+  /** The answer VNPAY expects to its notification. The messages are those of VNPAY's samples. */
+  public record IpnResponse(
+      @JsonProperty("RspCode") String rspCode, @JsonProperty("Message") String message) {
+    static final IpnResponse CONFIRMED = new IpnResponse("00", "Confirm Success");
+    static final IpnResponse ORDER_NOT_FOUND = new IpnResponse("01", "Order not found");
+    static final IpnResponse ALREADY_CONFIRMED = new IpnResponse("02", "Order already confirmed");
+    static final IpnResponse INVALID_AMOUNT = new IpnResponse("04", "invalid amount");
+    static final IpnResponse INVALID_SIGNATURE = new IpnResponse("97", "Invalid signature");
+    static final IpnResponse UNKNOWN_ERROR = new IpnResponse("99", "Unknow error");
+  }
 }

@@ -1,7 +1,12 @@
 package com.se100.clinic.appointment;
 
+import com.se100.clinic.appointment.enums.AppointmentAction;
+import com.se100.clinic.appointment.enums.AppointmentActor;
+import com.se100.clinic.appointment.enums.AppointmentStatus;
+import com.se100.clinic.patient.PatientBookingService;
 import com.se100.clinic.shared.error.ConflictException;
 import com.se100.clinic.shared.error.NotFoundException;
+import jakarta.persistence.EntityManager;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
@@ -17,6 +22,8 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class AppointmentDepositService {
   private final AppointmentRepository appointments;
+  private final PatientBookingService patients;
+  private final EntityManager entityManager;
   private final BookingProperties properties;
   private final Clock clock;
 
@@ -53,6 +60,63 @@ public class AppointmentDepositService {
         payBefore);
   }
 
+  /**
+   * Locks the appointment a deposit has arrived for and says whether it can still take the money.
+   * The caller owns the transaction, and the appointment must not have been loaded earlier in it.
+   * The patient is locked first, as by every writer that checks the patient's visits.
+   */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public ArrivedDeposit lockForSettlement(Long appointmentId) {
+    patients.lockForPatient(appointments.findPatientId(appointmentId).orElseThrow());
+    Appointment appointment = appointments.findForUpdateById(appointmentId).orElseThrow();
+    boolean accepted =
+        switch (appointment.getStatus()) {
+          case HELD -> holdStillGood(appointment);
+          case CONFIRMED, CHECKED_IN, COMPLETED, NO_SHOW -> true;
+          case CANCELLED, EXPIRED -> false;
+        };
+    return new ArrivedDeposit(accepted, appointment.getDepositRequired());
+  }
+
+  /** Confirms a held appointment whose deposit is paid; any other state is left as it is. */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void confirmPaidHold(Long appointmentId) {
+    Appointment appointment = appointments.findForUpdateById(appointmentId).orElseThrow();
+    if (appointment.getStatus() != AppointmentStatus.HELD) {
+      return;
+    }
+    AppointmentHistory history = new AppointmentHistory();
+    history.setAppointment(appointment);
+    history.setAction(AppointmentAction.CONFIRMED);
+    history.setActor(AppointmentActor.SYSTEM);
+    history.setOldStatus(appointment.getStatus());
+    history.setOldScheduleId(appointment.getScheduleId());
+    history.setOldStartAt(appointment.getStartAt());
+    history.setOldEndAt(appointment.getEndAt());
+    appointment.setStatus(AppointmentStatus.CONFIRMED);
+    appointment.setHoldExpiresAt(null);
+    history.setNewStatus(appointment.getStatus());
+    history.setNewScheduleId(appointment.getScheduleId());
+    history.setNewStartAt(appointment.getStartAt());
+    history.setNewEndAt(appointment.getEndAt());
+    entityManager.persist(history);
+  }
+
+  /**
+   * A held appointment keeps its slots until it is expired. Once its deadline has passed it no
+   * longer counts against the patient's other bookings, so one at the same time may exist.
+   */
+  private boolean holdStillGood(Appointment appointment) {
+    Instant now = clock.instant();
+    return (appointment.getHoldExpiresAt() != null && appointment.getHoldExpiresAt().isAfter(now))
+        || !appointments.overlaps(
+            appointment.getPatientId(),
+            appointment.getStartAt(),
+            appointment.getEndAt(),
+            now,
+            appointment.getId());
+  }
+
   /** The latest moment a deposit may be paid; null when the appointment takes none. */
   private static Instant payBefore(Appointment appointment) {
     Instant holdExpiresAt = appointment.getHoldExpiresAt();
@@ -79,4 +143,10 @@ public class AppointmentDepositService {
    */
   public record DepositRequest(
       Long appointmentId, BigDecimal price, BigDecimal depositRequired, Instant payBefore) {}
+
+  /**
+   * @param accepted false when the appointment is closed, or its time is no longer free
+   * @param depositRequired the whole deposit
+   */
+  public record ArrivedDeposit(boolean accepted, BigDecimal depositRequired) {}
 }
