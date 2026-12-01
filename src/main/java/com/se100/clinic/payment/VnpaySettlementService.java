@@ -25,18 +25,16 @@ class VnpaySettlementService {
   private final AppointmentDepositService deposits;
 
   /**
-   * Returns false when there is nothing left to apply, because the payment was already decided or
-   * another caller decided it first. A result is applied at most once: the payment only leaves the
-   * status read here through an update that names that status.
+   * Returns false when there is nothing left to apply. A success is applied at most once and wins
+   * over every other outcome, even one written while it was being applied. Any other result is
+   * applied only to a payment that is still pending.
    */
   @Transactional(propagation = Propagation.MANDATORY)
   boolean settle(Payment payment, VnpayResult result) {
-    TransactionStatus read = payment.getStatus();
     if (result.succeeded()) {
-      // A success is also accepted late, after the payment was recorded as failed or cancelled.
-      return read != TransactionStatus.SUCCEEDED && succeed(payment, read, result);
+      return succeed(payment, result);
     }
-    if (read != TransactionStatus.PENDING) {
+    if (payment.getStatus() != TransactionStatus.PENDING) {
       return false;
     }
     TransactionStatus next = TransactionStatus.FAILED;
@@ -49,12 +47,24 @@ class VnpaySettlementService {
           result.responseCode(),
           result.transactionStatus());
     }
-    return move(payment, read, next, result);
+    return payments.updatePending(
+            payment.getId(), next, result.responseCode(), result.transactionNo())
+        == 1;
   }
 
-  private boolean succeed(Payment payment, TransactionStatus read, VnpayResult result) {
+  /**
+   * Gives up a pending payment for which VNPAY shows nothing paid. A later success still counts.
+   */
+  @Transactional(propagation = Propagation.MANDATORY)
+  void cancelUnpaid(Payment payment) {
+    payments.updatePending(payment.getId(), TransactionStatus.CANCELLED, null, null);
+  }
+
+  private boolean succeed(Payment payment, VnpayResult result) {
     Long appointmentId = payment.getInvoice().getAppointmentId();
-    if (!move(payment, read, TransactionStatus.SUCCEEDED, result)) {
+    if (payments.succeed(
+            payment.getId(), result.responseCode(), result.transactionNo(), result.paidAt())
+        == 0) {
       return false;
     }
     // Everything below is decided while the appointment is locked.
@@ -78,17 +88,5 @@ class VnpaySettlementService {
   /** In the same transaction as the success, so the money is never left without its refund. */
   private void refundInFull(Payment payment, RefundReason reason, String description) {
     refundQueue.add(payment, payment.getAmount(), reason, description, null);
-  }
-
-  private boolean move(
-      Payment payment, TransactionStatus from, TransactionStatus to, VnpayResult result) {
-    return payments.move(
-            payment.getId(),
-            from,
-            to,
-            result.responseCode(),
-            result.transactionNo(),
-            to == TransactionStatus.SUCCEEDED ? result.paidAt() : null)
-        == 1;
   }
 }

@@ -84,6 +84,7 @@ class PaymentService {
     payment.setIdempotencyKey(reference);
     payment.setVnpCreateDate(VnpayTime.format(now));
     payment.setExpiresAt(expiresAt);
+    payment.setNextQueryAt(VnpayQuerySchedule.first(now));
     payments.save(payment);
 
     return new StartedPayment(

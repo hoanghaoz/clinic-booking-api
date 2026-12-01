@@ -194,6 +194,37 @@ class VnpayIpnIntegrationTest extends AbstractVnpayIntegrationTest {
     }
   }
 
+  /**
+   * Another writer records the payment as not paid after the call has read it as pending and before
+   * the call writes. VNPAY stops calling once answered, so the money has to be taken now.
+   */
+  @Test
+  void success_shouldStillBeApplied_whenTheStatusChangesWhileItIsBeingApplied() throws Exception {
+    for (String meanwhile : List.of("FAILED", "CANCELLED")) {
+      Attempt attempt = attempt(book(100000));
+
+      try (var executor = Executors.newSingleThreadExecutor()) {
+        Future<Map<String, String>> call =
+            transaction.execute(
+                tx -> {
+                  jdbc.update(
+                      "update payments set status = ? where provider_reference = ?",
+                      meanwhile,
+                      attempt.reference());
+                  var started = executor.submit(() -> send(success(attempt)));
+                  awaitBlockedSessions(1);
+                  return started;
+                });
+
+        assertThat(call.get(20, TimeUnit.SECONDS)).containsEntry("RspCode", "00");
+      }
+      assertThat(payment(attempt)).containsEntry("status", "SUCCEEDED");
+      assertThat(appointment(attempt.booked())).containsEntry("status", "CONFIRMED");
+      assertThat(confirmations(attempt.booked())).isEqualTo(1);
+      assertThat(refunds(attempt)).isEmpty();
+    }
+  }
+
   @Test
   void failureAfterSuccess_shouldChangeNothing() {
     Attempt attempt = attempt(book(100000));

@@ -6,9 +6,28 @@ import java.time.Instant;
 record VnpayResult(
     String responseCode, String transactionStatus, String transactionNo, Instant paidAt) {
 
+  /** VNPAY writes success as 00, both as a response code and as a transaction status. */
+  static final String SUCCESS = "00";
+
+  // The other values of vnp_TransactionStatus that are acted on.
+  static final String INCOMPLETE = "01";
+  static final String FAILED = "02";
+  static final String REVERSED = "04";
+  static final String SUSPECTED = "07";
+
+  /** A payment VNPAY reports as made. */
+  static VnpayResult paid(String transactionNo, Instant paidAt) {
+    return new VnpayResult(SUCCESS, SUCCESS, transactionNo, paidAt);
+  }
+
+  /** A payment VNPAY reports as failed, without saying with which response code. */
+  static VnpayResult failed(String transactionNo) {
+    return new VnpayResult(null, FAILED, transactionNo, null);
+  }
+
   /** Both codes must say so; either one alone is not a payment. */
   boolean succeeded() {
-    return "00".equals(responseCode) && "00".equals(transactionStatus);
+    return SUCCESS.equals(responseCode) && SUCCESS.equals(transactionStatus);
   }
 
   /**
@@ -16,8 +35,8 @@ record VnpayResult(
    * transaction, status 04 one reversed after the bank took the money.
    */
   boolean doubtful() {
-    return "07".equals(responseCode)
-        || "07".equals(transactionStatus)
-        || "04".equals(transactionStatus);
+    return SUSPECTED.equals(responseCode)
+        || SUSPECTED.equals(transactionStatus)
+        || REVERSED.equals(transactionStatus);
   }
 }

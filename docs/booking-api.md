@@ -122,8 +122,28 @@ Tiền về sau khi lịch đã hủy thì hoàn toàn bộ, kể cả bệnh nh
 `depositPaid` và `paidAmount` của quầy tiếp đón đã trừ các khoản đang chờ hoàn
 hoặc đã hoàn.
 
-Chỉ bật tỷ lệ lớn hơn 0 khi thử nghiệm. Backend chưa hỏi lại kết quả bị mất và
-chưa gửi yêu cầu hoàn sang VNPAY.
+Khi thông báo không tới, backend tự hỏi VNPAY (querydr). Job chạy mỗi phút, chỉ
+với giao dịch còn `PENDING`, vào các mốc 5, 11, 17, 25, 60 phút và 24 giờ sau khi
+tạo (hai lần hỏi cách nhau ít nhất 6 phút), tối đa 20 giao dịch mỗi lượt; lượt
+dừng khi VNPAY không trả lời. Mỗi lần hỏi được ghi và commit trước rồi mới gọi,
+ngoài transaction, với giới hạn kết nối 10 giây và chờ trả lời 30 giây.
+
+Chỉ câu trả lời đúng chữ ký, đúng mã giao dịch và terminal mới được tin.
+
+| VNPAY báo | Backend làm |
+|---|---|
+| Truy vấn `00`, giao dịch `00`, đúng số tiền | Ghi nhận như thông báo thành công |
+| Truy vấn `00`, giao dịch `02` | `FAILED` |
+| Ở lần hỏi cuối: giao dịch `01`, hoặc mã `91` (không tìm thấy) | `CANCELLED` |
+| Còn lại, kể cả giao dịch `04`, `07` hoặc sai số tiền | Giữ `PENDING` |
+
+Tiền đã thu thì được ghi nhận: kết quả thành công đến muộn hoặc đến cùng lúc với
+kết quả khác vẫn chuyển giao dịch sang `SUCCEEDED`, kể cả từ `FAILED` hay
+`CANCELLED`, rồi xác nhận lịch hoặc ghi yêu cầu hoàn như trên. Giao dịch còn
+`PENDING` sau lần hỏi cuối không được hỏi nữa và phải xử lý tay (xem log).
+
+Chỉ bật tỷ lệ lớn hơn 0 khi thử nghiệm. Backend chưa gửi yêu cầu hoàn sang
+VNPAY, và phần hỏi lại kết quả chưa được chạy với sandbox.
 
 Backend kiểm tra hồ sơ, quyền đặt, giới hạn ngày, tuổi vào ngày khám, giới tính,
 phiên bản gói, trùng giờ và hai cơ sở trong cùng ngày/ca. Khi xác nhận, giao

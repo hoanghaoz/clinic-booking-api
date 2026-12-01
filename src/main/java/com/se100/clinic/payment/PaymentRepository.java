@@ -26,23 +26,50 @@ interface PaymentRepository extends JpaRepository<Payment, Long> {
   }
 
   /**
-   * Moves a payment on only if it still has the expected status. Returns the number of rows
-   * changed: 0 means another caller got there first.
+   * The pending VNPAY payment that has been due longest for a query, locked for the caller. A row
+   * another transaction holds is passed over, so a run never waits.
+   */
+  @Query(
+      value =
+          """
+          select * from payments
+          where provider = 'VNPAY' and status = 'PENDING' and next_query_at <= :now
+          order by next_query_at
+          limit 1
+          for no key update skip locked
+          """,
+      nativeQuery = true)
+  Optional<Payment> lockNextDueForQuery(Instant now);
+
+  /**
+   * Writes a result that brought no money onto a payment that is still pending: it may fail it,
+   * cancel it, or leave it pending with the result's codes. A code or number the result does not
+   * carry keeps its recorded value. Returns the number of rows changed: 0 means the payment was
+   * decided in the meantime.
    */
   @Modifying
   @Query(
       """
-      update Payment p set p.status = :next, p.providerResponseCode = :responseCode,
-        p.providerTransactionNo = :transactionNo, p.paidAt = :paidAt
-      where p.id = :id and p.status = :expected
+      update Payment p set p.status = :next,
+        p.providerResponseCode = coalesce(:responseCode, p.providerResponseCode),
+        p.providerTransactionNo = coalesce(:transactionNo, p.providerTransactionNo)
+      where p.id = :id and p.status = 'PENDING'
       """)
-  int move(
-      Long id,
-      TransactionStatus expected,
-      TransactionStatus next,
-      String responseCode,
-      String transactionNo,
-      Instant paidAt);
+  int updatePending(Long id, TransactionStatus next, String responseCode, String transactionNo);
+
+  /**
+   * Records money that arrived, whichever unpaid status the payment has by now: a failure or a
+   * cancellation written a moment ago does not hide it. Returns the number of rows changed: 0 means
+   * the payment already succeeded.
+   */
+  @Modifying
+  @Query(
+      """
+      update Payment p set p.status = 'SUCCEEDED', p.providerResponseCode = :responseCode,
+        p.providerTransactionNo = :transactionNo, p.paidAt = :paidAt
+      where p.id = :id and p.status in ('PENDING', 'FAILED', 'CANCELLED')
+      """)
+  int succeed(Long id, String responseCode, String transactionNo, Instant paidAt);
 
   /** The received deposits of an appointment that have no refund waiting or done. */
   @Query(

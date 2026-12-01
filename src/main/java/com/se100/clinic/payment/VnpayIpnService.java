@@ -1,9 +1,7 @@
 package com.se100.clinic.payment;
 
 import com.se100.clinic.payment.PaymentDtos.IpnResponse;
-import java.math.BigDecimal;
 import java.time.Clock;
-import java.time.Instant;
 import java.util.Map;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
@@ -32,7 +30,7 @@ class VnpayIpnService {
       return IpnResponse.ORDER_NOT_FOUND;
     }
     Payment payment = found.get();
-    if (!sameAmount(payment, params.get("vnp_Amount"))) {
+    if (!payment.matchesVnpayAmount(params.get("vnp_Amount"))) {
       return IpnResponse.INVALID_AMOUNT;
     }
     VnpayResult result =
@@ -40,22 +38,10 @@ class VnpayIpnService {
             params.get("vnp_ResponseCode"),
             params.get("vnp_TransactionStatus"),
             params.get("vnp_TransactionNo"),
-            paidAt(params.get("vnp_PayDate")));
+            // The pay date is optional: the time of the call stands in for it.
+            VnpayTime.parseOr(params.get("vnp_PayDate"), clock.instant()));
     return settlement.settle(payment, result)
         ? IpnResponse.CONFIRMED
         : IpnResponse.ALREADY_CONFIRMED;
-  }
-
-  /** VNPAY sends the amount times 100. */
-  private static boolean sameAmount(Payment payment, String sent) {
-    if (sent == null || !sent.matches("[0-9]{1,18}")) {
-      return false;
-    }
-    return new BigDecimal(sent).compareTo(payment.getAmount().movePointRight(2)) == 0;
-  }
-
-  /** The pay date is optional, so the time of the call stands in for it when it is absent. */
-  private Instant paidAt(String payDate) {
-    return payDate == null || payDate.isBlank() ? clock.instant() : VnpayTime.parse(payDate);
   }
 }

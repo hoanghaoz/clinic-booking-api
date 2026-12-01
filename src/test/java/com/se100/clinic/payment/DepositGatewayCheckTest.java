@@ -39,7 +39,8 @@ class DepositGatewayCheckTest {
     return new ApplicationContextRunner()
         .withBean(AppointmentDepositService.class, () -> deposits)
         .withBean(
-            VnpayProperties.class, () -> new VnpayProperties(tmnCode, secret, "p", "a", "r", "i"))
+            VnpayProperties.class,
+            () -> new VnpayProperties(tmnCode, secret, "p", "a", "r", "i", null, null))
         .withUserConfiguration(DepositGatewayCheck.class);
   }
 }

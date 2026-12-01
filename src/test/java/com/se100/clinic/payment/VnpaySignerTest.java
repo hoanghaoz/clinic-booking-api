@@ -209,6 +209,8 @@ class VnpaySignerTest {
         PAY_URL,
         "https://sandbox.vnpayment.vn/merchant_webapi/api/transaction",
         "http://localhost:5173/payment/return",
-        "127.0.0.1");
+        "127.0.0.1",
+        null,
+        null);
   }
 }
