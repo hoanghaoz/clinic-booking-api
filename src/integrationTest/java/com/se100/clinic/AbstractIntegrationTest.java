@@ -29,9 +29,14 @@ import org.testcontainers.utility.DockerImageName;
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
 public abstract class AbstractIntegrationTest {
 
+  /**
+   * Every cached application context keeps its own connection pool open, so the default limit of
+   * 100 connections runs out once enough different contexts have been started.
+   */
   @ServiceConnection
   static final PostgreSQLContainer POSTGRES =
-      new PostgreSQLContainer(DockerImageName.parse("postgres:17.11-alpine"));
+      new PostgreSQLContainer(DockerImageName.parse("postgres:17.11-alpine"))
+          .withCommand("postgres", "-c", "fsync=off", "-c", "max_connections=300");
 
   static {
     POSTGRES.start();
