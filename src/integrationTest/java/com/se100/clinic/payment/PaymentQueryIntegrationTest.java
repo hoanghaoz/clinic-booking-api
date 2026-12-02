@@ -21,28 +21,17 @@ import java.util.function.Function;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
-import org.springframework.test.context.TestPropertySource;
 
 /** The scheduled run is off in the test profile; each test runs the job itself. */
-@TestPropertySource(properties = "app.payment.vnpay.read-timeout=2s")
-class PaymentQueryIntegrationTest extends AbstractVnpayIntegrationTest {
-  private static final FakeVnpay VNPAY = FakeVnpay.start();
+class PaymentQueryIntegrationTest extends AbstractVnpayGatewayIntegrationTest {
 
   @Autowired private PaymentQueryJob job;
   @Autowired private VnpayClient client;
-
-  @DynamicPropertySource
-  static void fakeGateway(DynamicPropertyRegistry registry) {
-    registry.add("app.payment.vnpay.api-url", VNPAY::url);
-  }
 
   /** The database is shared, so payments left by other tests are taken off the schedule. */
   @BeforeEach
   void onlyTheTestsOwnPaymentsAreDue() {
     jdbc.update("update payments set next_query_at = null");
-    VNPAY.reset();
   }
 
   @Test
@@ -519,13 +508,5 @@ class PaymentQueryIntegrationTest extends AbstractVnpayIntegrationTest {
 
   private static Function<Map<String, String>, Answer> notFound() {
     return altered("", fields -> fields.put("vnp_ResponseCode", "91"));
-  }
-
-  private static void await(CountDownLatch latch) {
-    try {
-      latch.await(20, TimeUnit.SECONDS);
-    } catch (InterruptedException error) {
-      Thread.currentThread().interrupt();
-    }
   }
 }

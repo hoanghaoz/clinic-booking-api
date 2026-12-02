@@ -142,8 +142,24 @@ kết quả khác vẫn chuyển giao dịch sang `SUCCEEDED`, kể cả từ `F
 `CANCELLED`, rồi xác nhận lịch hoặc ghi yêu cầu hoàn như trên. Giao dịch còn
 `PENDING` sau lần hỏi cuối không được hỏi nữa và phải xử lý tay (xem log).
 
-Chỉ bật tỷ lệ lớn hơn 0 khi thử nghiệm. Backend chưa gửi yêu cầu hoàn sang
-VNPAY, và phần hỏi lại kết quả chưa được chạy với sandbox.
+Yêu cầu hoàn `PENDING` được job gửi sang VNPAY (`refund`) mỗi phút, từng yêu cầu
+một. Việc đã nhận yêu cầu được ghi và commit trước (`requested_at`, và
+`provider_reference` là `vnp_RequestId` đã gửi), rồi mới gọi, ngoài transaction.
+Hoàn đủ gửi `vnp_TransactionType` `02`, hoàn một phần `03`; mỗi lượt gửi tối đa
+20 yêu cầu và dừng khi VNPAY không trả lời.
+
+| Kết quả của lần gọi | Backend làm |
+|---|---|
+| Chưa kết nối được (từ chối kết nối, hết giờ kết nối, không tìm thấy máy chủ) | Trả yêu cầu về hàng đợi, gửi lại sau 1, 5, 30, 30 phút; sau lần thứ 5 dừng, cần người xử lý (`failure_note`) |
+| VNPAY trả `00` hoặc `94` (đã nhận) | Giữ `PENDING`, đặt giờ hỏi kết quả sau 6 phút |
+| Mã khác, sai chữ ký, HTTP lỗi, không đọc được, hết giờ chờ, đứt kết nối | Giữ yêu cầu đã nhận, **không gửi lại**, ghi `failure_note`, đặt giờ hỏi kết quả sau 6 phút |
+
+Yêu cầu có thể đã tới VNPAY thì không bao giờ được gửi lại, vì gửi hai lần có thể
+hoàn tiền hai lần. Backend chưa xác nhận khoản hoàn xong: `refund.status` vẫn
+`PENDING` (việc hỏi kết quả hoàn chưa làm).
+
+Chỉ bật tỷ lệ lớn hơn 0 khi thử nghiệm. Backend chưa xác nhận việc hoàn tiền, và
+các lần gọi VNPAY (hỏi kết quả, hoàn tiền) chưa được chạy với sandbox.
 
 Backend kiểm tra hồ sơ, quyền đặt, giới hạn ngày, tuổi vào ngày khám, giới tính,
 phiên bản gói, trùng giờ và hai cơ sở trong cùng ngày/ca. Khi xác nhận, giao
