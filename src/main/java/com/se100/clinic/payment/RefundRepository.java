@@ -1,5 +1,6 @@
 package com.se100.clinic.payment;
 
+import com.se100.clinic.payment.enums.TransactionStatus;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Optional;
@@ -56,4 +57,31 @@ interface RefundRepository extends JpaRepository<Refund, Long> {
       "update Refund r set r.failureNote = :note where r.id = :id and r.providerReference ="
           + " :requestId")
   int note(Long id, String requestId, String note);
+
+  /**
+   * The VNPAY refund whose outcome has been due longest, locked for the caller. A row another
+   * transaction holds is passed over, so a run never waits.
+   */
+  @Query(
+      value =
+          """
+          select * from refunds
+          where provider = 'VNPAY' and status = 'PENDING' and requested_at is not null
+            and next_query_at <= :now
+          order by next_query_at
+          limit 1
+          for no key update skip locked
+          """,
+      nativeQuery = true)
+  Optional<Refund> lockNextDueForQuery(Instant now);
+
+  /** Writes the outcome VNPAY reported, unless the refund has been settled in the meantime. */
+  @Modifying
+  @Query(
+      """
+      update Refund r set r.status = :status, r.refundedAt = :refundedAt, r.nextQueryAt = null,
+        r.failureNote = :note
+      where r.id = :id and r.status = 'PENDING'
+      """)
+  int settle(Long id, TransactionStatus status, Instant refundedAt, String note);
 }

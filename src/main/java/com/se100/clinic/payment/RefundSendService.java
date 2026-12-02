@@ -33,9 +33,6 @@ class RefundSendService {
   private static final List<Duration> RETRY_WAITS =
       List.of(Duration.ofMinutes(1), Duration.ofMinutes(5), Duration.ofMinutes(30));
 
-  /** VNPAY answers before the refund is done, so its outcome is asked for a little later. */
-  private static final Duration FIRST_OUTCOME_QUERY = Duration.ofMinutes(6);
-
   // vnp_ResponseCode of a refund: the request was taken, or had been taken before.
   private static final String RECEIVED = "00";
   private static final String ALREADY_REQUESTED = "94";
@@ -60,7 +57,9 @@ class RefundSendService {
               refund.setRequestedAt(requestedAt);
               refund.setRequestAttempts(refund.getRequestAttempts() + 1);
               refund.setProviderReference(requestId);
-              refund.setNextQueryAt(requestedAt.plus(FIRST_OUTCOME_QUERY));
+              // VNPAY answers before the refund is done, so its outcome is asked for a little
+              // later.
+              refund.setNextQueryAt(RefundQuerySchedule.first(requestedAt));
               refund.setFailureNote(null);
               boolean full = refund.getAmount().compareTo(payment.getAmount()) == 0;
               return new RefundCall(
