@@ -2,6 +2,7 @@ package com.se100.clinic.payment;
 
 import com.se100.clinic.payment.enums.RefundReason;
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
@@ -18,6 +19,7 @@ class RefundQueue {
   private static final Logger log = LoggerFactory.getLogger(RefundQueue.class);
 
   private final RefundRepository refunds;
+  private final Clock clock;
 
   /**
    * Written in the caller's transaction, together with the decision that the money has to go back.
@@ -41,6 +43,7 @@ class RefundQueue {
     refund.setAmount(amount);
     refund.setProvider(payment.getProvider());
     refund.setIdempotencyKey(reference);
+    refund.setNextAttemptAt(clock.instant());
     refunds.save(refund);
     log.warn(
         "Refund of {} queued for payment {}, reason {}",

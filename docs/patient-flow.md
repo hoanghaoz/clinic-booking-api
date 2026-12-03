@@ -75,7 +75,7 @@ Theo `AppointmentStatus` và `AppointmentAction`. Các mũi tên là luồng d�
 stateDiagram-v2
     [*] --> HELD: giữ chỗ có hạn (holdExpiresAt)
     [*] --> CONFIRMED: nhân viên hoặc công ty đặt
-    HELD --> CONFIRMED: thanh toán hoặc xác nhận
+    HELD --> CONFIRMED: trả đủ cọc (IPN hoặc querydr của VNPAY) hoặc xác nhận
     HELD --> EXPIRED: hết hạn giữ chỗ
     CONFIRMED --> CONFIRMED: đổi lịch (RESCHEDULED)
     CONFIRMED --> CANCELLED: hủy (trước 24 giờ hoàn tiền)
@@ -155,7 +155,8 @@ flowchart LR
 | Đặt lịch hẹn và phiếu QR | Có | Xem [API đặt lịch](booking-api.md) |
 | Hủy, đổi lịch hẹn và danh sách chờ | Chưa | Có `AppointmentReservationService` (nội bộ) |
 | Tiếp nhận, khám, chỉ định, kết quả | Chưa | Entity `examination` đã có |
-| Thanh toán, hoàn tiền, hóa đơn | Chưa | Entity `payment` đã có |
+| Cọc online qua VNPAY: thu cọc, IPN, hỏi lại kết quả, hoàn tiền và xác nhận hoàn | Có, chưa chạy với sandbox | Xem [API đặt lịch](booking-api.md); mới test với VNPAY giả |
+| Thanh toán chi phí khám, quyết toán, hóa đơn | Chưa | Entity `payment` đã có |
 | Vi phạm, khóa đặt lịch, thông báo | Chưa | Entity đã có |
 
 Câu hỏi còn mở từ đề tài (mục 6): ràng buộc sức chứa cho ca ngoài giờ 3 giờ chưa được chốt.

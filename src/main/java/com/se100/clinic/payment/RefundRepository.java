@@ -1,8 +1,11 @@
 package com.se100.clinic.payment;
 
+import com.se100.clinic.payment.enums.TransactionStatus;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 
 interface RefundRepository extends JpaRepository<Refund, Long> {
@@ -17,4 +20,68 @@ interface RefundRepository extends JpaRepository<Refund, Long> {
   BigDecimal returnedDeposit(Long appointmentId);
 
   Optional<Refund> findFirstByPaymentIdOrderByIdDesc(Long paymentId);
+
+  /**
+   * The VNPAY refund that has been due longest and was never sent, locked for the caller. A row
+   * another transaction holds is passed over, so a run never waits.
+   */
+  @Query(
+      value =
+          """
+          select r.* from refunds r join payments p on p.id = r.payment_id
+          where r.status = 'PENDING' and r.requested_at is null and r.next_attempt_at <= :now
+            and r.provider = 'VNPAY' and p.status = 'SUCCEEDED'
+          order by r.next_attempt_at
+          limit 1
+          for no key update of r skip locked
+          """,
+      nativeQuery = true)
+  Optional<Refund> lockNextToSend(Instant now);
+
+  /**
+   * Gives a claim back after a failure before anything was sent. Only the claim with this request
+   * id is released. A null time means no further attempt is made.
+   */
+  @Modifying
+  @Query(
+      """
+      update Refund r set r.requestedAt = null, r.providerReference = null, r.nextQueryAt = null,
+        r.nextAttemptAt = :nextAttemptAt, r.failureNote = :note
+      where r.id = :id and r.providerReference = :requestId and r.status = 'PENDING'
+      """)
+  int releaseClaim(Long id, String requestId, Instant nextAttemptAt, String note);
+
+  /** Records what happened to the request that was sent with this id; the claim stays. */
+  @Modifying
+  @Query(
+      "update Refund r set r.failureNote = :note where r.id = :id and r.providerReference ="
+          + " :requestId")
+  int note(Long id, String requestId, String note);
+
+  /**
+   * The VNPAY refund whose outcome has been due longest, locked for the caller. A row another
+   * transaction holds is passed over, so a run never waits.
+   */
+  @Query(
+      value =
+          """
+          select * from refunds
+          where provider = 'VNPAY' and status = 'PENDING' and requested_at is not null
+            and next_query_at <= :now
+          order by next_query_at
+          limit 1
+          for no key update skip locked
+          """,
+      nativeQuery = true)
+  Optional<Refund> lockNextDueForQuery(Instant now);
+
+  /** Writes the outcome VNPAY reported, unless the refund has been settled in the meantime. */
+  @Modifying
+  @Query(
+      """
+      update Refund r set r.status = :status, r.refundedAt = :refundedAt, r.nextQueryAt = null,
+        r.failureNote = :note
+      where r.id = :id and r.status = 'PENDING'
+      """)
+  int settle(Long id, TransactionStatus status, Instant refundedAt, String note);
 }

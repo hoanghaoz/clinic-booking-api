@@ -1,5 +1,6 @@
 package com.se100.clinic.payment;
 
+import java.math.BigDecimal;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -14,6 +15,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import tools.jackson.core.JacksonException;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -50,19 +52,61 @@ class VnpayClient {
    * @throws VnpayUnavailableException when no answer arrives
    */
   Map<String, String> query(String reference, String transactionDate) {
-    Map<String, String> request = new HashMap<>();
-    // VNPAY refuses an id it has seen the same day.
-    request.put("vnp_RequestId", UUID.randomUUID().toString().replace("-", ""));
-    request.put("vnp_Version", "2.1.0");
-    request.put("vnp_Command", "querydr");
-    request.put("vnp_TmnCode", properties.tmnCode());
+    Map<String, String> request = baseRequest("querydr", newRequestId());
     request.put("vnp_TxnRef", reference);
     request.put("vnp_OrderInfo", "Truy van giao dich " + reference);
     request.put("vnp_TransactionDate", transactionDate);
-    request.put("vnp_CreateDate", VnpayTime.format(clock.instant()));
-    request.put("vnp_IpAddr", properties.serverIp());
     request.put("vnp_SecureHash", signer.queryRequestHash(request));
     return post(request);
+  }
+
+  /** A refund of a payment, as it is sent. The id is kept by the caller before the call. */
+  record RefundRequest(
+      String requestId,
+      String reference,
+      String transactionDate,
+      String transactionNo,
+      BigDecimal amount,
+      boolean full) {}
+
+  /**
+   * Asks VNPAY to return money. An answer, even a good one, only says the request was received: the
+   * refund itself is confirmed by querying it.
+   *
+   * @throws VnpayUnavailableException when no answer arrives; {@link
+   *     VnpayUnavailableException#neverReached()} tells whether the request may have arrived
+   */
+  Map<String, String> refund(RefundRequest refund) {
+    Map<String, String> request = baseRequest("refund", refund.requestId());
+    request.put("vnp_TransactionType", refund.full() ? "02" : "03");
+    request.put("vnp_TxnRef", refund.reference());
+    // In hundredths of a dong, as in the payment request.
+    request.put("vnp_Amount", Long.toString(refund.amount().movePointRight(2).longValueExact()));
+    if (refund.transactionNo() != null) {
+      request.put("vnp_TransactionNo", refund.transactionNo());
+    }
+    request.put("vnp_TransactionDate", refund.transactionDate());
+    request.put("vnp_CreateBy", "system");
+    request.put("vnp_OrderInfo", "Hoan tien " + refund.reference());
+    request.put("vnp_SecureHash", signer.refundRequestHash(request));
+    return post(request);
+  }
+
+  /** VNPAY refuses an id it has seen the same day. */
+  static String newRequestId() {
+    return UUID.randomUUID().toString().replace("-", "");
+  }
+
+  /** What every request to the merchant API carries. */
+  private Map<String, String> baseRequest(String command, String requestId) {
+    Map<String, String> request = new HashMap<>();
+    request.put("vnp_RequestId", requestId);
+    request.put("vnp_Version", "2.1.0");
+    request.put("vnp_Command", command);
+    request.put("vnp_TmnCode", properties.tmnCode());
+    request.put("vnp_CreateDate", VnpayTime.format(clock.instant()));
+    request.put("vnp_IpAddr", properties.serverIp());
+    return request;
   }
 
   private Map<String, String> post(Map<String, String> body) {
@@ -76,11 +120,16 @@ class VnpayClient {
             .build();
     HttpResponse<String> response = send(request);
     if (response.statusCode() != 200) {
-      throw new IllegalStateException("VNPAY answered HTTP " + response.statusCode());
+      throw new VnpayAnswerException("VNPAY answered HTTP " + response.statusCode());
     }
-    Map<String, Object> fields = json.readValue(response.body(), new TypeReference<>() {});
+    Map<String, Object> fields;
+    try {
+      fields = json.readValue(response.body(), new TypeReference<>() {});
+    } catch (JacksonException error) {
+      throw new VnpayAnswerException("VNPAY answer could not be read", error);
+    }
     if (fields == null) {
-      throw new IllegalStateException("VNPAY answered without a body");
+      throw new VnpayAnswerException("VNPAY answered without a body");
     }
     Map<String, String> answer = new HashMap<>();
     fields.forEach(

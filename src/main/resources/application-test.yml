@@ -16,3 +16,5 @@ app:
   payment:
     vnpay:
       query-cron: "-"
+      refund-cron: "-"
+      refund-query-cron: "-"

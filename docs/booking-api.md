@@ -142,8 +142,47 @@ kết quả khác vẫn chuyển giao dịch sang `SUCCEEDED`, kể cả từ `F
 `CANCELLED`, rồi xác nhận lịch hoặc ghi yêu cầu hoàn như trên. Giao dịch còn
 `PENDING` sau lần hỏi cuối không được hỏi nữa và phải xử lý tay (xem log).
 
-Chỉ bật tỷ lệ lớn hơn 0 khi thử nghiệm. Backend chưa gửi yêu cầu hoàn sang
-VNPAY, và phần hỏi lại kết quả chưa được chạy với sandbox.
+Yêu cầu hoàn `PENDING` được job gửi sang VNPAY (`refund`) mỗi phút, từng yêu cầu
+một. Việc đã nhận yêu cầu được ghi và commit trước (`requested_at`, và
+`provider_reference` là `vnp_RequestId` đã gửi), rồi mới gọi, ngoài transaction.
+Hoàn đủ gửi `vnp_TransactionType` `02`, hoàn một phần `03`; mỗi lượt gửi tối đa
+20 yêu cầu và dừng khi VNPAY không trả lời.
+
+| Kết quả của lần gọi | Backend làm |
+|---|---|
+| Chưa kết nối được (từ chối kết nối, hết giờ kết nối, không tìm thấy máy chủ) | Trả yêu cầu về hàng đợi, gửi lại sau 1, 5, 30, 30 phút; sau lần thứ 5 dừng, cần người xử lý (`failure_note`) |
+| VNPAY trả `00` hoặc `94` (đã nhận) | Giữ `PENDING`, đặt giờ hỏi kết quả sau 6 phút |
+| Mã khác, sai chữ ký, HTTP lỗi, không đọc được, hết giờ chờ, đứt kết nối | Giữ yêu cầu đã nhận, **không gửi lại**, ghi `failure_note`, đặt giờ hỏi kết quả sau 6 phút |
+
+Yêu cầu có thể đã tới VNPAY thì không bao giờ được gửi lại, vì gửi hai lần có thể
+hoàn tiền hai lần.
+
+Việc hoàn xong hay chưa chỉ biết qua việc hỏi lại VNPAY (querydr, hỏi về giao dịch
+thanh toán gốc), vì câu trả lời của lệnh `refund` mới là đã nhận yêu cầu. Job
+chạy mỗi phút ở giây 15, chỉ với yêu cầu hoàn VNPAY còn `PENDING` đã được gửi
+đi. Mốc hỏi tính từ lúc gửi: 6, 15, 30 phút, 2 giờ, 12 giờ, rồi mỗi 12 giờ, tối
+đa 10 lần (hai lần hỏi cách nhau ít nhất 6 phút); mỗi lượt tối đa 20 yêu cầu và
+dừng khi VNPAY không trả lời. Mỗi lần hỏi được ghi và commit trước rồi mới gọi.
+Job chỉ hỏi, không bao giờ gửi lại yêu cầu hoàn.
+
+Chỉ câu trả lời đúng chữ ký, đúng mã giao dịch và terminal, mã truy vấn `00`, loại
+giao dịch `02` hoặc `03` mới được tin.
+
+| VNPAY báo | Backend làm |
+|---|---|
+| Trạng thái `00` và đúng số tiền hoàn | `refund.status` = `SUCCEEDED`, `refundedAt` = ngày VNPAY ghi (`vnp_PayDate`) |
+| Trạng thái `09` (bị từ chối) và đúng số tiền hoàn | `FAILED`, `failure_note` ghi cần người xử lý; không tự gửi lại |
+| `05`, `06` (đang xử lý) | Giữ `PENDING`, hỏi lại theo mốc |
+| Còn lại: chưa thấy bản ghi hoàn (loại `01`, mã `91`), chưa kết luận được, sai số tiền, sai chữ ký, VNPAY không trả lời | Giữ `PENDING`, hỏi lại theo mốc |
+
+Sau lần hỏi thứ 10 mà vẫn chưa kết luận, yêu cầu hoàn giữ `PENDING`, không được hỏi
+nữa, và `failure_note` ghi "No result from VNPAY after 10 queries, needs a
+person" (kèm ghi chú cũ nếu có). Yêu cầu hoàn `FAILED` hoặc quá lượt hỏi phải xử lý
+tay (xem log); chưa có màn hình cho việc này. Khi yêu cầu hoàn `FAILED`, khoản
+đó không còn được trừ khỏi `depositPaid` và `paidAmount`.
+
+Chỉ bật tỷ lệ lớn hơn 0 khi thử nghiệm: các lần gọi VNPAY (hỏi kết quả, hoàn tiền)
+chưa được chạy với sandbox, nên chưa biết sandbox có trả đúng như tài liệu không.
 
 Backend kiểm tra hồ sơ, quyền đặt, giới hạn ngày, tuổi vào ngày khám, giới tính,
 phiên bản gói, trùng giờ và hai cơ sở trong cùng ngày/ca. Khi xác nhận, giao

@@ -233,3 +233,44 @@ chỉ ghi **vì sao** chọn như vậy và phương án đã loại.
   được cache sẽ trỏ vào container đã bị tắt. Một container cho cả lượt cũng nhanh hơn nhiều.
 - **Phương án đã loại:** `@Transactional` rollback sau mỗi test (không áp dụng được: request đi qua HTTP thật
   ở thread khác); `TRUNCATE` sau mỗi test (chậm, dễ quên khi thêm bảng).
+
+---
+
+## Thanh toán tiền cọc qua VNPAY (module `payment`)
+
+Hợp đồng và luồng chi tiết ở [`docs/booking-api.md`](../booking-api.md); phần dưới chỉ ghi **vì sao**.
+
+### 20. Chỉ IPN hoặc querydr được xác nhận thanh toán; return URL chỉ đọc
+
+- **Quyết định:** trạng thái payment chỉ đổi khi VNPAY gọi IPN hoặc khi job hỏi lại (querydr), cả hai qua
+  `VnpaySettlementService` trong một transaction. `GET /payments/vnpay/return` chỉ đọc cơ sở dữ liệu.
+  Thành công đòi **cả** `vnp_ResponseCode` và `vnp_TransactionStatus` bằng `00`. IPN đến hai lần hoặc
+  đồng thời chỉ xử lý một lần nhờ `UPDATE ... WHERE status = <trạng thái vừa đọc>` và kiểm số dòng.
+- **Lý do:** tham số trên URL do trình duyệt mang về nên người dùng sửa được; mẫu PHP của VNPAY coi thành
+  công khi một trong hai mã là `00`, còn tiền thật chỉ chắc khi cả hai khớp. Khoá dòng lịch trước khi
+  quyết định về tiền để hủy lịch và IPN chạy đồng thời vẫn ra đúng một khoản hoàn.
+- **Phương án đã loại:** tin return URL cho nhanh; một bảng sự kiện webhook riêng (không yêu cầu nào cần,
+  mã phản hồi đã lưu trên payment và log).
+
+### 21. Hoàn tiền: claim và commit trước, rồi mới gọi VNPAY; yêu cầu có thể đã tới thì không gửi lại
+
+- **Quyết định:** `RefundJob` claim từng yêu cầu (`for no key update skip locked`, đặt `requested_at` và
+  `provider_reference` = `vnp_RequestId`), commit, rồi mới gọi VNPAY ngoài transaction, có timeout.
+  Chỉ trả claim khi chắc chắn yêu cầu chưa rời máy (từ chối kết nối, hết giờ kết nối, không tìm thấy máy
+  chủ); mọi trường hợp khác giữ claim và ghi `failure_note`.
+- **Lý do:** hết giờ chờ trả lời không cho biết VNPAY đã nhận hay chưa; gửi lại có thể hoàn tiền hai lần,
+  còn không gửi thì tiền vẫn nằm đó để người xử lý. Gọi mạng trong transaction sẽ giữ khoá dòng suốt thời
+  gian chờ.
+- **Phương án đã loại:** gửi lại khi timeout (rủi ro hoàn hai lần); claim và gọi trong cùng transaction.
+
+### 22. Kết quả hoàn tiền chỉ lấy từ querydr; không tự kết luận thất bại
+
+- **Quyết định:** trả lời của lệnh `refund` chỉ nghĩa là "đã nhận yêu cầu". `RefundQueryJob` hỏi querydr
+  theo mốc 6', 15', 30', 2h, 12h rồi mỗi 12h, tối đa 10 lần. Chỉ trả lời đúng chữ ký, đúng giao dịch và
+  terminal, loại `02`/`03`, đúng số tiền hoàn mới đổi trạng thái: `00` → `SUCCEEDED`, `09` → `FAILED`.
+  Mọi trường hợp khác giữ `PENDING`; sau lần hỏi thứ 10 ghi `failure_note` để người xử lý.
+- **Lý do:** `FAILED` giải phóng unique index "một khoản hoàn mở cho mỗi payment", nên kết luận sai có thể
+  dẫn tới hoàn hai lần; chỉ kết luận khi VNPAY nói rõ. Job không bao giờ tạo hay gửi lại khoản hoàn.
+- **Còn mở:** chưa biết sandbox trả bản ghi hoàn thế nào khi hỏi về giao dịch gốc (loại, trạng thái, số
+  tiền có nhân 100 không); kiểm ở task chạy sandbox.
+
