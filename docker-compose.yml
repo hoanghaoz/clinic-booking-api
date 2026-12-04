@@ -22,6 +22,7 @@ services:
       retries: 10
 
   clinic-api:
+    mem_limit: 768m
     build:
       context: .
       dockerfile: Dockerfile
