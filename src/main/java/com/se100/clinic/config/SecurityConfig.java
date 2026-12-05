@@ -99,6 +99,7 @@ public class SecurityConfig {
               auth.requestMatchers("/api/v1/payments", "/api/v1/payments/**").authenticated();
               auth.requestMatchers("/api/v1/notifications", "/api/v1/notifications/**")
                   .authenticated();
+              auth.requestMatchers("/api/v1/assistant/**").authenticated();
               auth.requestMatchers(HttpMethod.GET, PUBLIC_READ_ENDPOINTS).permitAll();
               if (tokens != null || production) {
                 auth.anyRequest().authenticated();

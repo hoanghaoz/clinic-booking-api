@@ -5,6 +5,17 @@ springdoc:
   swagger-ui:
     enabled: false
 
+spring:
+  ai:
+    # Tests never use a real key, whatever the developer's shell exports.
+    anthropic:
+      api-key: ""
+    openai:
+      api-key: ""
+    google:
+      genai:
+        api-key: ""
+
 logging:
   level:
     com.se100.clinic: info

@@ -27,11 +27,37 @@ spring:
     locations: classpath:db/migration
 
   ai:
+    model:
+      # Chat models are built in AiProviderConfig; Spring AI must not create a second set.
+      chat: none
+      embedding: none
+      embedding.text: none
+      image: none
+      audio.speech: none
+      audio.transcription: none
+      moderation: none
+    # Keys may stay empty; only calls to that provider fail.
+    openai:
+      # Groq speaks the OpenAI protocol.
+      api-key: ${GROQ_API_KEY:}
+      base-url: ${GROQ_BASE_URL:https://api.groq.com/openai/v1}
+      chat:
+        model: ${GROQ_MODEL:openai/gpt-oss-120b}
+    ollama:
+      base-url: ${OLLAMA_BASE_URL:http://localhost:11434}
+      chat:
+        model: ${OLLAMA_MODEL:qwen3:8b}
+        # Ollama's default context window is small and silently drops the start of long prompts.
+        num-ctx: ${OLLAMA_NUM_CTX:8192}
+    google:
+      genai:
+        api-key: ${GEMINI_API_KEY:}
+        chat:
+          model: ${GEMINI_MODEL:gemini-3.8-flash}
     anthropic:
-      # Empty is allowed: the application still starts, and only calls to the model fail.
       api-key: ${ANTHROPIC_API_KEY:}
       chat:
-        model: ${ASSISTANT_MODEL:claude-opus-5-5}
+        model: ${ANTHROPIC_MODEL:claude-opus-5-5}
 
   rabbitmq:
     host: ${MQ_HOST:localhost}
