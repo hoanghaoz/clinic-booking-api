@@ -4,6 +4,10 @@
 # spring.profiles.active mặc định là "dev" để chạy `./gradlew bootRun` local không cần
 # truyền thêm flag gì — set biến môi trường SPRING_PROFILES_ACTIVE=prod khi deploy thật.
 spring:
+  servlet:
+    multipart:
+      max-file-size: 2MB
+      max-request-size: 3MB
   application:
     name: clinic-booking-api
   profiles:

@@ -11,10 +11,14 @@ import com.se100.clinic.appointment.enums.AppointmentStatus;
 import com.se100.clinic.catalog.CatalogBookingService;
 import com.se100.clinic.catalog.CatalogBookingService.Product;
 import com.se100.clinic.catalog.enums.TargetGender;
+import com.se100.clinic.company.CompanyBookingPolicyService;
+import com.se100.clinic.company.CompanyDtos.BookingTerms;
+import com.se100.clinic.company.CompanyDtos.ScheduleRequest;
 import com.se100.clinic.doctor.DoctorSchedulingService;
 import com.se100.clinic.facility.FacilitySchedulingService;
 import com.se100.clinic.patient.PatientBookingService;
 import com.se100.clinic.patient.PatientBookingService.BookingProfile;
+import com.se100.clinic.patient.PatientPricingService;
 import com.se100.clinic.patient.enums.PatientClass;
 import com.se100.clinic.schedule.ScheduleAvailabilityService;
 import com.se100.clinic.schedule.ScheduleDtos.ScheduleResponse;
@@ -66,6 +70,8 @@ public class AppointmentBookingService {
   private final EntityManager entityManager;
   private final BookingProperties properties;
   private final ZoneId zone;
+  private final PatientPricingService pricing;
+  private final CompanyBookingPolicyService corporatePolicy;
 
   public AppointmentBookingService(
       PatientBookingService patients,
@@ -79,6 +85,8 @@ public class AppointmentBookingService {
       FacilitySchedulingService facilities,
       EntityManager entityManager,
       BookingProperties properties,
+      PatientPricingService pricing,
+      CompanyBookingPolicyService corporatePolicy,
       @Value("${app.timezone}") String timezone) {
     this.patients = patients;
     this.restrictions = restrictions;
@@ -91,6 +99,8 @@ public class AppointmentBookingService {
     this.facilities = facilities;
     this.entityManager = entityManager;
     this.properties = properties;
+    this.pricing = pricing;
+    this.corporatePolicy = corporatePolicy;
     this.zone = ZoneId.of(timezone);
   }
 
@@ -115,6 +125,7 @@ public class AppointmentBookingService {
     }
     BookingProfile patient =
         patients.forUser(userId).orElseThrow(AppointmentBookingService::profileRequired);
+    patient = effectiveProfile(patient);
     Instant now = Instant.now();
     requireOnlineBooking(patient, now);
     LocalDate latest = lastBookableDate(patient, now);
@@ -163,6 +174,7 @@ public class AppointmentBookingService {
       return Page.empty(pageable);
     }
     Product quote = product;
+    BookingProfile pricedPatient = patient;
     return availability
         .findForSpecialties(doctorId, clinicId, activeSpecialties, first, last, minutes, pageable)
         .map(
@@ -172,14 +184,16 @@ public class AppointmentBookingService {
                     item.windows(),
                     item.full(),
                     quote == null ? null : quote.version(),
-                    quote == null ? null : quote.price()));
+                    quote == null
+                        ? null
+                        : pricing.individualPrice(pricedPatient.patientClass(), quote.price())));
   }
 
   @Transactional
   public Ticket bookOnline(@NotNull Long userId, @NotNull @Valid CreateRequest request) {
     BookingProfile patient =
         patients.lockForUser(userId).orElseThrow(AppointmentBookingService::profileRequired);
-    return book(patient, null, request);
+    return book(effectiveProfile(patient), null, request);
   }
 
   /** The front-desk caller must verify the staff member's permission and clinic scope. */
@@ -190,15 +204,66 @@ public class AppointmentBookingService {
       @NotNull @Valid CreateRequest request) {
     BookingProfile patient =
         patients.lockForPatient(patientId).orElseThrow(AppointmentBookingService::profileRequired);
-    return book(patient, staffId, request);
+    return book(effectiveProfile(patient), staffId, request);
   }
 
   private Ticket book(BookingProfile patient, Long staffId, CreateRequest request) {
-    Product product = lockProduct(request);
+    return book(patient, staffId, request, null);
+  }
+
+  /**
+   * Internal corporate boundary. The company API derives terms from an authorized locked contract.
+   */
+  @Transactional
+  public Ticket bookCorporate(
+      @NotNull BookingTerms terms, @NotNull @Valid ScheduleRequest request) {
+    BookingProfile patient =
+        patients
+            .lockForPatient(terms.patientId())
+            .orElseThrow(AppointmentBookingService::profileRequired);
+    var existing = appointments.findCorporateBooking(terms.memberId());
+    if (!existing.isEmpty()) {
+      Appointment current = existing.getFirst();
+      var schedule = schedules.getById(current.getScheduleId());
+      if (current.getStartAt().equals(request.startAt())
+          && schedule.publicId().equals(request.schedulePublicId())
+          && schedule.clinicId().equals(request.clinicId())
+          && schedule.doctorId().equals(request.doctorId())) {
+        return ticket(current, schedule);
+      }
+      throw new ConflictException(
+          BookingErrorCode.CORPORATE_BOOKING_EXISTS,
+          "Nhân viên đã có lịch khám cho gói hợp đồng này");
+    }
+    return book(
+        patient,
+        null,
+        new CreateRequest(
+            request.schedulePublicId(),
+            request.clinicId(),
+            request.doctorId(),
+            request.startAt(),
+            null,
+            null,
+            null),
+        terms);
+  }
+
+  @Transactional(readOnly = true)
+  public boolean hasCorporateAppointment(Long memberId) {
+    return !appointments.findCorporateBooking(memberId).isEmpty();
+  }
+
+  private Ticket book(
+      BookingProfile patient, Long staffId, CreateRequest request, BookingTerms corporate) {
+    Product product =
+        corporate == null
+            ? lockProduct(request)
+            : catalog.lockContractPackage(corporate.packageVersionId());
     BookingSchedule booking = schedules.lockForBooking(request.schedulePublicId());
     ScheduleResponse schedule = booking.schedule();
     Instant now = Instant.now();
-    if (staffId == null) {
+    if (staffId == null && corporate == null) {
       requireOnlineBooking(patient, now);
     }
     if (!schedule.clinicId().equals(request.clinicId())
@@ -210,7 +275,7 @@ public class AppointmentBookingService {
       throw new BusinessException(BookingErrorCode.BOOKING_START_IN_PAST, "Giờ khám đã qua");
     }
     LocalDate visitDate = request.startAt().atZone(zone).toLocalDate();
-    if (visitDate.isAfter(lastBookableDate(patient, now))) {
+    if (corporate == null && visitDate.isAfter(lastBookableDate(patient, now))) {
       throw new BusinessException(
           BookingErrorCode.BOOKING_DATE_LIMIT,
           "Bệnh nhân cá nhân chỉ được đặt trước tối đa 30 ngày");
@@ -235,18 +300,31 @@ public class AppointmentBookingService {
         "AP-" + UUID.randomUUID().toString().replace("-", "").toUpperCase(Locale.ROOT));
     appointment.setQrTokenHash(BookingQr.hash(appointment.getCode()));
     appointment.setPatientId(patient.id());
+    appointment.setContractMemberId(corporate == null ? null : corporate.memberId());
     appointment.setScheduleId(booking.id());
     appointment.setPackageVersionId(product.packageVersionId());
     appointment.setServiceId(product.serviceId());
     appointment.setStartAt(request.startAt());
     appointment.setEndAt(endAt);
     appointment.setSource(
-        staffId == null ? AppointmentSource.ONLINE : AppointmentSource.FRONT_DESK);
+        corporate != null
+            ? AppointmentSource.COMPANY
+            : staffId == null ? AppointmentSource.ONLINE : AppointmentSource.FRONT_DESK);
     appointment.setCreatedByStaffId(staffId);
-    appointment.setPriceSnapshot(product.price());
+    appointment.setPriceSnapshot(
+        corporate == null
+            ? pricing.individualPrice(patient.patientClass(), product.price())
+            : corporate.agreedPrice());
+    appointment.setBookingPriority(
+        corporate == null
+            ? corporatePolicy.priorityForPatient(patient.id())
+            : corporate.priority());
+    if (corporate != null) {
+      appointment.setDepositRequired(corporate.depositRequired());
+    }
     appointment.setPreparationSnapshot(product.instruction());
     appointment.setCancellationPolicySnapshot(CANCELLATION_POLICY);
-    if (staffId == null) {
+    if (staffId == null && corporate == null) {
       holdForDeposit(appointment, now);
     }
     appointments.save(appointment);
@@ -334,6 +412,14 @@ public class AppointmentBookingService {
     };
   }
 
+  private BookingProfile effectiveProfile(BookingProfile patient) {
+    return new BookingProfile(
+        patient.id(),
+        patient.dateOfBirth(),
+        patient.gender(),
+        corporatePolicy.effectiveClass(patient.id(), patient.patientClass()));
+  }
+
   private static void requireSpecialty(Product product, Long specialtyId) {
     if (!product.specialtyIds().isEmpty() && !product.specialtyIds().contains(specialtyId)) {
       throw new ConflictException(
@@ -356,11 +442,17 @@ public class AppointmentBookingService {
       Instant end,
       Instant now,
       Long appointmentId) {
+    patient = effectiveProfile(patient);
     if (!start.isAfter(now)) {
       throw new BusinessException(BookingErrorCode.BOOKING_START_IN_PAST, "Giờ khám đã qua");
     }
     LocalDate date = start.atZone(zone).toLocalDate();
-    if (date.isAfter(lastBookableDate(patient, now))) {
+    Appointment original =
+        appointments.findById(appointmentId).orElseThrow(AppointmentBookingService::notFound);
+    if (original.getContractMemberId() != null) {
+      corporatePolicy.requireVisit(original.getContractMemberId(), date);
+    }
+    if (original.getContractMemberId() == null && date.isAfter(lastBookableDate(patient, now))) {
       throw new BusinessException(
           BookingErrorCode.BOOKING_DATE_LIMIT,
           "Bệnh nhân cá nhân chỉ được đặt trước tối đa 30 ngày");
@@ -402,8 +494,11 @@ public class AppointmentBookingService {
     AppointmentHistory history = new AppointmentHistory();
     history.setAppointment(appointment);
     history.setAction(AppointmentAction.CREATED);
-    history.setActor(staffId == null ? AppointmentActor.PATIENT : AppointmentActor.STAFF);
-    if (staffId == null) {
+    history.setActor(
+        appointment.getSource() == AppointmentSource.COMPANY
+            ? AppointmentActor.SYSTEM
+            : staffId == null ? AppointmentActor.PATIENT : AppointmentActor.STAFF);
+    if (staffId == null && appointment.getSource() != AppointmentSource.COMPANY) {
       history.setActorPatientId(appointment.getPatientId());
     }
     history.setActorStaffId(staffId);
