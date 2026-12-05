@@ -5,6 +5,7 @@ import org.springframework.http.HttpStatus;
 
 enum BookingErrorCode implements ErrorCode {
   PATIENT_PROFILE_REQUIRED(HttpStatus.CONFLICT),
+  CORPORATE_BOOKING_EXISTS(HttpStatus.CONFLICT),
   ONLINE_BOOKING_RESTRICTED(HttpStatus.FORBIDDEN),
   INVALID_BOOKING_PRODUCT(HttpStatus.BAD_REQUEST),
   BOOKING_DATE_LIMIT(HttpStatus.BAD_REQUEST),
