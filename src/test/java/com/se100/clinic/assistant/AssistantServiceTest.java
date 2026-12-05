@@ -2,10 +2,13 @@ package com.se100.clinic.assistant;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
 
 import com.se100.clinic.assistant.AssistantDtos.ChatMessage;
 import com.se100.clinic.assistant.AssistantDtos.ChatRequest;
 import com.se100.clinic.assistant.AssistantDtos.ChatRole;
+import com.se100.clinic.doctor.SpecialtyService;
+import com.se100.clinic.facility.FacilitySchedulingService;
 import com.se100.clinic.shared.error.BusinessException;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -53,7 +56,8 @@ class AssistantServiceTest {
                 List.of(
                     FakeModels.answering("  ").as(ProviderCode.GROQ),
                     FakeModels.answering("from ollama").as(ProviderCode.OLLAMA)),
-                List.of(ProviderCode.GROQ, ProviderCode.OLLAMA)));
+                List.of(ProviderCode.GROQ, ProviderCode.OLLAMA)),
+            List.of(clinicTool()));
 
     assertThat(service.chat(REQUEST).reply()).isEqualTo("from ollama");
   }
@@ -68,6 +72,11 @@ class AssistantServiceTest {
 
   private static AssistantService service(FakeModels model) {
     return new AssistantService(
-        new ModelChain(List.of(model.as(ProviderCode.GROQ)), List.of(ProviderCode.GROQ)));
+        new ModelChain(List.of(model.as(ProviderCode.GROQ)), List.of(ProviderCode.GROQ)),
+        List.of(clinicTool()));
+  }
+
+  private static ClinicTool clinicTool() {
+    return new ClinicTool(mock(FacilitySchedulingService.class), mock(SpecialtyService.class));
   }
 }
