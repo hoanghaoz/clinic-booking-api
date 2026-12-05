@@ -18,6 +18,8 @@ import com.se100.clinic.catalog.CatalogDtos.PackageVersionResponseDto;
 import com.se100.clinic.catalog.enums.MedicalItemType;
 import com.se100.clinic.catalog.enums.PackageClass;
 import com.se100.clinic.catalog.enums.PackageStatus;
+import com.se100.clinic.doctor.SpecialtyDtos.CreateSpecialtyRequest;
+import com.se100.clinic.doctor.SpecialtyService;
 import com.se100.clinic.shared.api.ApiResult;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -48,6 +50,7 @@ class MedicalPackageControllerIntegrationTest extends AbstractAdminIntegrationTe
 
   @Autowired private MedicalPackageService medicalPackageService;
   @Autowired private MedicalItemService medicalItemService;
+  @Autowired private SpecialtyService specialtyService;
 
   private MedicalItemResponseDto newItem() {
     return medicalItemService.createMedicalItem(
@@ -72,7 +75,8 @@ class MedicalPackageControllerIntegrationTest extends AbstractAdminIntegrationTe
             30,
             new MedicalPackageItemAddListDto(
                 List.of(new MedicalPackageItemAddDto(item.publicId(), 2, 1))),
-            Instant.parse("2026-01-01T00:00:00Z")));
+            Instant.parse("2026-01-01T00:00:00Z"),
+            List.of(specialtyId())));
   }
 
   private void changePrice(UUID packagePublicId, String price, String effectiveFrom) {
@@ -91,6 +95,25 @@ class MedicalPackageControllerIntegrationTest extends AbstractAdminIntegrationTe
             null,
             Instant.parse(effectiveFrom)),
         packagePublicId);
+  }
+
+  @Test
+  void list_shouldBindTheSpecialtyFilterFromTheQuery() {
+    MedicalPackageResponseDto created = newPackage(newItem());
+    Long wanted = created.specialtyIds().getFirst();
+
+    var found =
+        restTemplate.exchange(
+            BASE + "?specialtyIds=" + wanted + "&specialtyIds=" + Long.MAX_VALUE,
+            HttpMethod.GET,
+            null,
+            ERROR);
+
+    assertThat(found.getStatusCode().value()).isEqualTo(200);
+    assertThat((List<?>) found.getBody().get("data"))
+        .singleElement()
+        .asString()
+        .contains(created.code(), "specialtyIds=[" + wanted + "]");
   }
 
   @Test
@@ -372,5 +395,12 @@ class MedicalPackageControllerIntegrationTest extends AbstractAdminIntegrationTe
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
     assertThat(response.getBody()).containsEntry("code", code);
+  }
+
+  private Long specialtyId() {
+    String tag = UUID.randomUUID().toString().substring(0, 8);
+    return specialtyService
+        .create(new CreateSpecialtyRequest("SP" + tag, "Specialty " + tag, null))
+        .id();
   }
 }

@@ -33,7 +33,7 @@ call POST /doctors 201 "{\"userId\":$DOCTOR_USER_ID,\"code\":\"D$SUFFIX\",\"name
 call POST /doctors 201 "{\"userId\":$OTHER_USER_ID,\"code\":\"O$SUFFIX\",\"name\":\"Other Doc\",\"degree\":\"ThS\",\"specialtyIds\":[$SPEC]}"; DOC2="$(jq_of .data.id)"
 call POST /medical-items 201 "{\"name\":\"Edge item $SUFFIX\",\"type\":\"LAB\",\"price\":100}"; ITEM="$(jq_of .data.publicId)"
 call POST /medical-items 201 "{\"name\":\"Edge item B $SUFFIX\",\"type\":\"LAB\",\"price\":100}"; ITEM_B="$(jq_of .data.publicId)"
-PKG_BODY="\"status\":\"OPENING\",\"price\":1000,\"packageClass\":\"STANDARD\",\"consultationMinutes\":20,\"medicalItems\":{\"items\":[{\"medicalItemPublicId\":\"$ITEM\",\"quantity\":1,\"position\":1}]}"
+PKG_BODY="\"specialtyIds\":[$SPEC],\"status\":\"OPENING\",\"price\":1000,\"packageClass\":\"STANDARD\",\"consultationMinutes\":20,\"medicalItems\":{\"items\":[{\"medicalItemPublicId\":\"$ITEM\",\"quantity\":1,\"position\":1}]}"
 call POST /medical-packages 201 "{\"code\":\"E$SUFFIX\",\"name\":\"Edge pkg\",$PKG_BODY}"; PKG="$(jq_of .data.publicId)"
 SCHED_DATE="$(future 5)"
 SCHED_BODY="\"doctorId\":$DOC,\"specialtyId\":$SPEC,\"clinicId\":$CLINIC_ID,\"roomId\":$ROOM_ID,\"shiftId\":1,\"workDate\":\"$SCHED_DATE\",\"generalCapacity\":6,\"specialistCapacity\":2"
@@ -131,13 +131,13 @@ echo "== Medical package edge cases =="
 call POST /medical-packages 400 "{\"code\":\"BAD1$SUFFIX\",\"name\":\"p\",\"minAge\":151,$PKG_BODY}"
 call POST /medical-packages 400 "{\"code\":\"BAD2$SUFFIX\",\"name\":\"p\",\"minAge\":-1,$PKG_BODY}"
 call POST /medical-packages 400 "{\"code\":\"BAD3$SUFFIX\",\"name\":\"p\",\"minAge\":60,\"maxAge\":10,$PKG_BODY}"   # min > max
-call POST /medical-packages 400 "{\"code\":\"BAD4$SUFFIX\",\"name\":\"p\",\"status\":\"OPENING\",\"price\":-5,\"packageClass\":\"STANDARD\",\"consultationMinutes\":20,\"medicalItems\":{\"items\":[{\"medicalItemPublicId\":\"$ITEM\",\"quantity\":1,\"position\":1}]}}"
-call POST /medical-packages 400 "{\"code\":\"BAD5$SUFFIX\",\"name\":\"p\",\"status\":\"OPENING\",\"price\":5,\"packageClass\":\"STANDARD\",\"consultationMinutes\":0,\"medicalItems\":{\"items\":[{\"medicalItemPublicId\":\"$ITEM\",\"quantity\":1,\"position\":1}]}}"
-call POST /medical-packages 400 "{\"code\":\"BAD6$SUFFIX\",\"name\":\"p\",\"status\":\"OPENING\",\"price\":5,\"packageClass\":\"STANDARD\",\"consultationMinutes\":20,\"medicalItems\":{\"items\":[]}}"
-call POST /medical-packages 400 "{\"code\":\"BAD7$SUFFIX\",\"name\":\"p\",\"status\":\"OPENING\",\"price\":5,\"packageClass\":\"STANDARD\",\"consultationMinutes\":20,\"medicalItems\":{\"items\":[{\"medicalItemPublicId\":\"$ITEM\",\"quantity\":0,\"position\":1}]}}"
-call POST /medical-packages 404 "{\"code\":\"BAD8$SUFFIX\",\"name\":\"p\",\"status\":\"OPENING\",\"price\":5,\"packageClass\":\"STANDARD\",\"consultationMinutes\":20,\"medicalItems\":{\"items\":[{\"medicalItemPublicId\":\"00000000-0000-0000-0000-000000000000\",\"quantity\":1,\"position\":1}]}}"
+call POST /medical-packages 400 "{\"code\":\"BAD4$SUFFIX\",\"name\":\"p\",\"specialtyIds\":[$SPEC],\"status\":\"OPENING\",\"price\":-5,\"packageClass\":\"STANDARD\",\"consultationMinutes\":20,\"medicalItems\":{\"items\":[{\"medicalItemPublicId\":\"$ITEM\",\"quantity\":1,\"position\":1}]}}"
+call POST /medical-packages 400 "{\"code\":\"BAD5$SUFFIX\",\"name\":\"p\",\"specialtyIds\":[$SPEC],\"status\":\"OPENING\",\"price\":5,\"packageClass\":\"STANDARD\",\"consultationMinutes\":0,\"medicalItems\":{\"items\":[{\"medicalItemPublicId\":\"$ITEM\",\"quantity\":1,\"position\":1}]}}"
+call POST /medical-packages 400 "{\"code\":\"BAD6$SUFFIX\",\"name\":\"p\",\"specialtyIds\":[$SPEC],\"status\":\"OPENING\",\"price\":5,\"packageClass\":\"STANDARD\",\"consultationMinutes\":20,\"medicalItems\":{\"items\":[]}}"
+call POST /medical-packages 400 "{\"code\":\"BAD7$SUFFIX\",\"name\":\"p\",\"specialtyIds\":[$SPEC],\"status\":\"OPENING\",\"price\":5,\"packageClass\":\"STANDARD\",\"consultationMinutes\":20,\"medicalItems\":{\"items\":[{\"medicalItemPublicId\":\"$ITEM\",\"quantity\":0,\"position\":1}]}}"
+call POST /medical-packages 404 "{\"code\":\"BAD8$SUFFIX\",\"name\":\"p\",\"specialtyIds\":[$SPEC],\"status\":\"OPENING\",\"price\":5,\"packageClass\":\"STANDARD\",\"consultationMinutes\":20,\"medicalItems\":{\"items\":[{\"medicalItemPublicId\":\"00000000-0000-0000-0000-000000000000\",\"quantity\":1,\"position\":1}]}}"
 db "failed creates left no package rows" "select count(*) from medical_packages where code like 'BAD_$SUFFIX'" "0"
-call POST /medical-packages 400 "{\"code\":\"BAD9$SUFFIX\",\"name\":\"p\",\"status\":\"OPENING\",\"price\":5,\"packageClass\":\"STANDARD\",\"consultationMinutes\":20,\"medicalItems\":{\"items\":[{\"medicalItemPublicId\":\"$ITEM\",\"quantity\":1,\"position\":1},{\"medicalItemPublicId\":\"$ITEM\",\"quantity\":1,\"position\":2}]}}"   # same item twice
+call POST /medical-packages 400 "{\"code\":\"BAD9$SUFFIX\",\"name\":\"p\",\"specialtyIds\":[$SPEC],\"status\":\"OPENING\",\"price\":5,\"packageClass\":\"STANDARD\",\"consultationMinutes\":20,\"medicalItems\":{\"items\":[{\"medicalItemPublicId\":\"$ITEM\",\"quantity\":1,\"position\":1},{\"medicalItemPublicId\":\"$ITEM\",\"quantity\":1,\"position\":2}]}}"   # same item twice
 call POST "/medical-packages/$PKG/items" 409 "{\"medicalItemPublicId\":\"$ITEM\",\"quantity\":1,\"position\":2}"   # already in package
 call POST "/medical-packages/$PKG/items" 404 '{"medicalItemPublicId":"00000000-0000-0000-0000-000000000000","quantity":1,"position":2}'
 call POST /medical-packages/00000000-0000-0000-0000-000000000000/items 404 "{\"medicalItemPublicId\":\"$ITEM_B\",\"quantity\":1,\"position\":2}"

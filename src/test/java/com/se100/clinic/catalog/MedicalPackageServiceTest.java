@@ -56,20 +56,21 @@ class MedicalPackageServiceTest {
   @Mock private PackageVersionRepository packageVersionRepository;
   @Mock private MedicalItemRepository medicalItemRepository;
   @Mock private PackageVersionItemRepository packageVersionItemRepository;
-  // TODO(specialties): @Mock private PackageSpecialityRepository packageSpecialityRepository;
-  // @Mock private SpecialtyService specialtyService;
+  @Mock private PackageSpecialityRepository packageSpecialityRepository;
+  @Mock private CatalogBookingService catalogBookingService;
 
   private MedicalPackageService service;
 
   @BeforeEach
   void setUp() {
-    // TODO(specialties): also pass packageSpecialityRepository and specialtyService
     service =
         new MedicalPackageService(
             medicalPackageRepository,
             packageVersionRepository,
             medicalItemRepository,
-            packageVersionItemRepository);
+            packageVersionItemRepository,
+            packageSpecialityRepository,
+            catalogBookingService);
   }
 
   @Test
@@ -92,11 +93,12 @@ class MedicalPackageServiceTest {
             PackageClass.STANDARD,
             30,
             new MedicalPackageItemAddListDto(List.of(new MedicalPackageItemAddDto(itemId, 2, 1))),
-            from);
+            from,
+            List.of(1L, 2L));
     when(medicalPackageRepository.findByCode("HPV3")).thenReturn(Optional.empty());
     when(medicalItemRepository.findAllByPublicIdIn(any())).thenReturn(List.of(item));
-    // TODO(specialties): when(specialtyService.getById(1L)).thenReturn(specialty(1L, true));
-    // when(specialtyService.getById(2L)).thenReturn(specialty(2L, true));
+    when(catalogBookingService.replacePackageSpecialties(any(), eq(List.of(1L, 2L))))
+        .thenReturn(List.of(1L, 2L));
 
     MedicalPackageResponseDto response = service.createMedicalPackage(dto);
 
@@ -110,45 +112,8 @@ class MedicalPackageServiceTest {
     assertThat(saved.getEffectiveFrom()).isEqualTo(from);
     assertThat(response.code()).isEqualTo("HPV3");
     assertThat(response.price()).isEqualByComparingTo("8800000");
-    // TODO(specialties): assertThat(response.specialtyIds()).containsExactly(1L, 2L);
-    // ArgumentCaptor<List<PackageSpeciality>> linkCaptor = ArgumentCaptor.captor();
-    // verify(packageSpecialityRepository).saveAll(linkCaptor.capture());
-    // assertThat(linkCaptor.getValue())
-    // .extracting(link -> link.getId().getSpecialtyId())
-    // .containsExactly(1L, 2L);
+    assertThat(response.specialtyIds()).containsExactly(1L, 2L);
   }
-
-  // TODO(specialties): @Test
-  // void create_shouldThrowBusinessException_whenNoSpecialty() {
-  //   var dto = createDto("HPV3", "HPV 3-dose package", List.of());
-  //   when(medicalPackageRepository.findByCode("HPV3")).thenReturn(Optional.empty());
-  //
-  //   assertThatThrownBy(() -> service.createMedicalPackage(dto))
-  //       .isInstanceOf(BusinessException.class);
-  //   verify(medicalPackageRepository, never()).save(any());
-  // }
-  //
-  // @Test
-  // void create_shouldThrowNotFound_whenSpecialtyMissing() {
-  //   var dto = createDto("HPV3", "HPV 3-dose package", List.of(99L));
-  //   when(medicalPackageRepository.findByCode("HPV3")).thenReturn(Optional.empty());
-  //   when(specialtyService.getById(99L)).thenThrow(new NotFoundException("Not found"));
-  //
-  //   assertThatThrownBy(() -> service.createMedicalPackage(dto))
-  //       .isInstanceOf(NotFoundException.class);
-  //   verify(medicalPackageRepository, never()).save(any());
-  // }
-  //
-  // @Test
-  // void create_shouldThrowConflict_whenSpecialtyInactive() {
-  //   var dto = createDto("HPV3", "HPV 3-dose package", List.of(5L));
-  //   when(medicalPackageRepository.findByCode("HPV3")).thenReturn(Optional.empty());
-  //   when(specialtyService.getById(5L)).thenReturn(specialty(5L, false));
-  //
-  //   assertThatThrownBy(() -> service.createMedicalPackage(dto))
-  //       .isInstanceOf(ConflictException.class);
-  //   verify(medicalPackageRepository, never()).save(any());
-  // }
 
   @Test
   void create_shouldThrowConflict_whenCodeAlreadyExists() {
@@ -236,7 +201,8 @@ class MedicalPackageServiceTest {
             30,
             new MedicalPackageItemAddListDto(
                 List.of(new MedicalPackageItemAddDto(item.getPublicId(), 1, 1))),
-            null);
+            null,
+            List.of(1L, 2L));
     when(medicalPackageRepository.findByCode("HPV3")).thenReturn(Optional.empty());
     when(medicalItemRepository.findAllByPublicIdIn(any())).thenReturn(List.of(item));
 
@@ -306,7 +272,7 @@ class MedicalPackageServiceTest {
 
     var request =
         new MedicalPackageSearchRequestDto(
-            "hpv", PackageStatus.OPENING, null, null, null, null, null, null);
+            "hpv", PackageStatus.OPENING, null, null, null, null, null, null, null);
 
     Page<MedicalPackageResponseDto> page = service.list(request, pageable);
 
@@ -324,7 +290,7 @@ class MedicalPackageServiceTest {
   @Test
   void list_shouldSortByUnitPrice_whenSortedByPrice() {
     var request =
-        new MedicalPackageSearchRequestDto(null, null, null, null, null, null, null, null);
+        new MedicalPackageSearchRequestDto(null, null, null, null, null, null, null, null, null);
     var requested = PageRequest.of(1, 5, Sort.by(Sort.Order.desc("price"), Sort.Order.asc("id")));
     var expected =
         PageRequest.of(1, 5, Sort.by(Sort.Order.desc("unitPrice"), Sort.Order.asc("id")));
@@ -355,7 +321,8 @@ class MedicalPackageServiceTest {
             30,
             new MedicalPackageItemAddListDto(
                 List.of(new MedicalPackageItemAddDto(UUID.randomUUID(), 1, 1))),
-            null);
+            null,
+            List.of(1L, 2L));
     when(medicalPackageRepository.findByCode("HPV3")).thenReturn(Optional.empty());
     when(medicalItemRepository.findAllByPublicIdIn(any())).thenReturn(List.of(new MedicalItem()));
 
@@ -366,7 +333,8 @@ class MedicalPackageServiceTest {
 
   @Test
   void list_shouldThrowBusinessException_whenMinAgeGreaterThanMaxAge() {
-    var request = new MedicalPackageSearchRequestDto(null, null, null, null, 10, 5, null, null);
+    var request =
+        new MedicalPackageSearchRequestDto(null, null, null, null, 10, 5, null, null, null);
 
     assertThatThrownBy(() -> service.list(request, PageRequest.of(0, 20)))
         .isInstanceOf(BusinessException.class);
@@ -377,7 +345,7 @@ class MedicalPackageServiceTest {
   void list_shouldThrowBusinessException_whenMinPriceGreaterThanMaxPrice() {
     var request =
         new MedicalPackageSearchRequestDto(
-            null, null, null, null, null, null, new BigDecimal("200"), new BigDecimal("100"));
+            null, null, null, null, null, null, null, new BigDecimal("200"), new BigDecimal("100"));
 
     assertThatThrownBy(() -> service.list(request, PageRequest.of(0, 20)))
         .isInstanceOf(BusinessException.class);
@@ -729,13 +697,9 @@ class MedicalPackageServiceTest {
         PackageClass.STANDARD,
         30,
         null,
-        Instant.parse("2026-01-01T00:00:00Z"));
+        Instant.parse("2026-01-01T00:00:00Z"),
+        List.of(1L, 2L));
   }
-
-  // TODO(specialties): private static SpecialtyResponse specialty(Long id, boolean active) {
-  //   Instant now = Instant.parse("2026-01-01T00:00:00Z");
-  //   return new SpecialtyResponse(id, "SP" + id, "Specialty " + id, null, active, now, now);
-  // }
 
   private static MedicalPackage packageOf(String code, String name) {
     MedicalPackage pkg = new MedicalPackage();
