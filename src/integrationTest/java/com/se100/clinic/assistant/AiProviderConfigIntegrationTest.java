@@ -2,6 +2,7 @@ package com.se100.clinic.assistant;
 
 import static java.util.stream.Collectors.toMap;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.se100.clinic.AbstractIntegrationTest;
 import com.sun.net.httpserver.HttpServer;
@@ -12,17 +13,22 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
-/** Groq and Ollama are pointed at a local fake server; nothing leaves the machine. */
+/** Every provider is pointed at a local fake server; nothing leaves the machine. */
 class AiProviderConfigIntegrationTest extends AbstractIntegrationTest {
   private static final List<String> REQUESTS = new CopyOnWriteArrayList<>();
+  private static final AtomicBoolean FAILING = new AtomicBoolean();
   private static final HttpServer SERVER = startServer();
 
   @Autowired private List<AiProvider> providers;
@@ -36,11 +42,15 @@ class AiProviderConfigIntegrationTest extends AbstractIntegrationTest {
     registry.add("spring.ai.openai.chat.model", () -> "test-groq-model");
     registry.add("spring.ai.ollama.base-url", () -> url);
     registry.add("spring.ai.ollama.chat.model", () -> "test-ollama-model");
+    registry.add("app.assistant.gemini-base-url", () -> url);
+    registry.add("spring.ai.google.genai.api-key", () -> "test-gemini-key");
+    registry.add("spring.ai.google.genai.chat.model", () -> "test-gemini-model");
   }
 
   @BeforeEach
   void forgetRequests() {
     REQUESTS.clear();
+    FAILING.set(false);
   }
 
   @Test
@@ -84,6 +94,28 @@ class AiProviderConfigIntegrationTest extends AbstractIntegrationTest {
         .contains("\"test-ollama-model\"", "\"num_ctx\":8192");
   }
 
+  @Test
+  void gemini_shouldCallItsConfiguredAddressAndModel() {
+    assertThat(model(ProviderCode.GEMINI).call("hello")).isEqualTo("from gemini");
+
+    assertThat(REQUESTS)
+        .singleElement()
+        .asString()
+        .contains("/models/test-gemini-model:generateContent");
+  }
+
+  /** A library that retries on its own would keep the patient waiting before the next provider. */
+  @ParameterizedTest
+  @EnumSource(ProviderCode.class)
+  @Timeout(30)
+  void aFailingProvider_shouldBeCalledOnce(ProviderCode code) {
+    FAILING.set(true);
+
+    assertThatThrownBy(() -> model(code).call("hello")).isInstanceOf(RuntimeException.class);
+
+    assertThat(REQUESTS).hasSize(1);
+  }
+
   private ChatModel model(ProviderCode code) {
     return providers.stream().filter(p -> p.code() == code).findFirst().orElseThrow().model();
   }
@@ -99,11 +131,14 @@ class AiProviderConfigIntegrationTest extends AbstractIntegrationTest {
                 new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
             REQUESTS.add(
                 path + " " + exchange.getRequestHeaders().getFirst("Authorization") + " " + body);
+            String text =
+                path.equals("/api/chat")
+                    ? ollamaAnswer()
+                    : path.endsWith(":generateContent") ? geminiAnswer() : openAiAnswer();
             byte[] answer =
-                (path.equals("/api/chat") ? ollamaAnswer() : openAiAnswer())
-                    .getBytes(StandardCharsets.UTF_8);
+                (FAILING.get() ? "{\"error\":\"down\"}" : text).getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().add("Content-Type", "application/json");
-            exchange.sendResponseHeaders(200, answer.length);
+            exchange.sendResponseHeaders(FAILING.get() ? 500 : 200, answer.length);
             exchange.getResponseBody().write(answer);
             exchange.close();
           });
@@ -120,6 +155,15 @@ class AiProviderConfigIntegrationTest extends AbstractIntegrationTest {
      "choices":[{"index":0,"finish_reason":"stop","logprobs":null,
        "message":{"role":"assistant","content":"from groq","refusal":null}}],
      "usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}
+    """;
+  }
+
+  private static String geminiAnswer() {
+    return """
+    {"candidates":[{"content":{"role":"model","parts":[{"text":"from gemini"}]},
+       "finishReason":"STOP","index":0}],
+     "usageMetadata":{"promptTokenCount":1,"candidatesTokenCount":1,"totalTokenCount":2},
+     "modelVersion":"test-gemini-model","responseId":"r1"}
     """;
   }
 

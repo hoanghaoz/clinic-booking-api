@@ -96,6 +96,9 @@ spring:
           writetimeout: 5000
 
 app:
+  assistant:
+    # Providers to try in order, e.g. groq,ollama (also: gemini). Empty turns the assistant off.
+    providers: ${AI_PROVIDERS:}
   security:
     jwt:
       enabled: ${JWT_ENABLED:false}

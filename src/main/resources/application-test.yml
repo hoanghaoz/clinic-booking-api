@@ -21,6 +21,9 @@ logging:
     com.se100.clinic: info
 
 app:
+  assistant:
+    # Off unless a test points a provider at a fake server.
+    providers: ""
   booking:
     # Tests run the job themselves.
     hold-expiry-cron: "-"

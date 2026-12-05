@@ -1,31 +1,55 @@
 package com.se100.clinic.assistant;
 
+import com.se100.clinic.assistant.AssistantDtos.ChatMessage;
 import com.se100.clinic.assistant.AssistantDtos.ChatReply;
 import com.se100.clinic.assistant.AssistantDtos.ChatRequest;
-import com.se100.clinic.shared.error.BusinessException;
-import java.util.Optional;
-import org.springframework.ai.chat.model.ChatModel;
+import java.util.List;
+import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.messages.Message;
+import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.stereotype.Service;
 
 @Service
 public class AssistantService {
-  private final boolean configured;
+  // The model has no tools yet, so it is told not to state anything about the clinic's data.
+  private static final String RULES =
+      """
+      Bạn là trợ lý của hệ thống đặt lịch khám của một chuỗi phòng khám.
+      - Trả lời bằng ngôn ngữ của người hỏi, ngắn gọn, chữ thường, không dùng bảng.
+      - Không chẩn đoán bệnh, không kê thuốc. Chỉ gợi ý nên khám chuyên khoa nào.
+      - Có dấu hiệu cấp cứu (đau ngực dữ dội, khó thở, ngất, chảy máu nhiều, yếu liệt đột ngột)
+        thì bảo người dùng gọi 115 hoặc đến cấp cứu ngay.
+      - Bạn chưa tra được dữ liệu của phòng khám: không nêu tên bác sĩ, giá, cơ sở, gói khám hay
+        giờ trống. Hãy hướng dẫn người dùng xem ở màn hình đặt lịch.
+      - Bạn không đặt, đổi hay huỷ lịch được.
+      - Không hỏi số CCCD, số điện thoại hay thông tin định danh khác.
+      """;
 
-  /**
-   * @param model the model of the provider picked by {@code spring.ai.model.chat}; empty when the
-   *     provider is {@code none}
-   */
-  AssistantService(Optional<ChatModel> model) {
-    this.configured = model.isPresent();
+  private final ModelChain models;
+
+  AssistantService(ModelChain models) {
+    this.models = models;
   }
 
   public ChatReply chat(ChatRequest request) {
-    if (!configured) {
-      throw new BusinessException(
-          AssistantErrorCode.ASSISTANT_NOT_CONFIGURED, "Trợ lý AI chưa được cấu hình");
+    List<Message> conversation =
+        request.messages().stream().map(AssistantService::toModelMessage).toList();
+    return new ChatReply(models.call(client -> answer(client, conversation)), List.of());
+  }
+
+  private static String answer(ChatClient client, List<Message> conversation) {
+    String reply = client.prompt().system(RULES).messages(conversation).call().content();
+    if (reply == null || reply.isBlank()) {
+      throw new IllegalStateException("The model returned no text");
     }
-    // The model call and its read-only tools are not written yet.
-    throw new BusinessException(
-        AssistantErrorCode.ASSISTANT_UNAVAILABLE, "Trợ lý AI chưa sẵn sàng");
+    return reply;
+  }
+
+  private static Message toModelMessage(ChatMessage message) {
+    return switch (message.role()) {
+      case USER -> new UserMessage(message.content());
+      case ASSISTANT -> new AssistantMessage(message.content());
+    };
   }
 }
