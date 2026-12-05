@@ -121,11 +121,18 @@ class ClinicToolIntegrationTest extends AbstractIntegrationTest {
           "/",
           exchange -> {
             String path = exchange.getRequestURI().getPath();
-            REQUESTS.add(
-                new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
-            byte[] answer = answer(path, REQUESTS.size() == 1).getBytes(StandardCharsets.UTF_8);
+            String body =
+                new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            REQUESTS.add(body);
+            // Groq refuses its own reasoning when it is sent back with the conversation.
+            boolean refused = body.contains("reasoning_content");
+            byte[] answer =
+                (refused
+                        ? "{\"error\":{\"message\":\"property 'reasoning_content' is unsupported\"}}"
+                        : answer(path, body, REQUESTS.size() == 1))
+                    .getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().add("Content-Type", "application/json");
-            exchange.sendResponseHeaders(200, answer.length);
+            exchange.sendResponseHeaders(refused ? 400 : 200, answer.length);
             exchange.getResponseBody().write(answer);
             exchange.close();
           });
@@ -137,7 +144,7 @@ class ClinicToolIntegrationTest extends AbstractIntegrationTest {
   }
 
   /** The first answer asks for the tool in {@code TOOL}; the one after it is plain text. */
-  private static String answer(String path, boolean askForTool) {
+  private static String answer(String path, String request, boolean askForTool) {
     String name = TOOL.get();
     String arguments = ARGUMENTS.get();
     if (path.equals("/api/chat")) {
@@ -174,6 +181,10 @@ class ClinicToolIntegrationTest extends AbstractIntegrationTest {
                 + arguments.replace("\"", "\\\"")
                 + "\"}}]"
             : "\"content\":\"done\"";
+    // Like Groq's reasoning models, which add their reasoning unless asked not to.
+    if (!request.contains("\"include_reasoning\":false")) {
+      message = "\"reasoning\":\"thinking\"," + message;
+    }
     return "{\"id\":\"c\",\"object\":\"chat.completion\",\"created\":1,\"model\":\"test-model\","
         + "\"choices\":[{\"index\":0,\"finish_reason\":\""
         + (askForTool ? "tool_calls" : "stop")

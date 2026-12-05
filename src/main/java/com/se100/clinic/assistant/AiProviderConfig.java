@@ -4,6 +4,7 @@ import com.google.genai.Client;
 import com.google.genai.types.HttpOptions;
 import com.google.genai.types.HttpRetryOptions;
 import java.time.Duration;
+import java.util.Map;
 import org.springframework.ai.google.genai.GoogleGenAiChatModel;
 import org.springframework.ai.google.genai.GoogleGenAiChatOptions;
 import org.springframework.ai.ollama.OllamaChatModel;
@@ -45,6 +46,8 @@ class AiProviderConfig {
                     .apiKey(key)
                     .model(model)
                     .temperature(TEMPERATURE)
+                    // Spring AI sends the reasoning back after a tool call, which Groq rejects.
+                    .extraBody(Map.of("include_reasoning", false))
                     .timeout(CLOUD_TIMEOUT)
                     // Moving on to the next provider replaces the SDK's own retries.
                     .maxRetries(0)
