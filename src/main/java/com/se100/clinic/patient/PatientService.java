@@ -127,6 +127,13 @@ public class PatientService {
       throw identityExists();
     }
 
+    return PatientResponse.from(createProfile(request, ownerUserId));
+  }
+
+  private Patient createProfile(PatientCreateRequest request, Long ownerUserId) {
+    IdentityType identityType = request.identityType();
+    String identityNumber = normalizeIdentityNumber(request.identityNumber());
+    String identityIssuer = clean(request.identityIssuer());
     Patient patient = new Patient();
     patient.setUserId(ownerUserId);
     patient.setFullName(clean(request.fullName()));
@@ -141,10 +148,78 @@ public class PatientService {
     issueCard(patient);
     try {
       // saveAndFlush: surface a unique-constraint violation inside this try block, not at commit.
-      return PatientResponse.from(patientRepository.saveAndFlush(patient));
+      return patientRepository.saveAndFlush(patient);
     } catch (DataIntegrityViolationException e) {
       throw translateUniqueViolation(e);
     }
+  }
+
+  /** Internal company import boundary; the company service authorizes the contract first. */
+  @Transactional
+  public CorporatePatient resolveCorporatePatient(PatientCreateRequest request) {
+    requireValidBirthDate(request.dateOfBirth());
+    String number = normalizeIdentityNumber(request.identityNumber());
+    requireValidIdentityNumber(request.identityType(), number);
+    Patient patient =
+        patientRepository
+            .findByIdentityTypeAndIdentityIssuerAndIdentityNumber(
+                request.identityType(), clean(request.identityIssuer()), number)
+            .orElse(null);
+    if (patient == null) {
+      patient = createProfile(request, null);
+    } else if (!patient.getFullName().equalsIgnoreCase(clean(request.fullName()))
+        || !patient.getDateOfBirth().equals(request.dateOfBirth())
+        || patient.getGender() != request.gender()) {
+      throw new ConflictException(
+          PatientErrorCode.PATIENT_IDENTITY_EXISTS,
+          "Thông tin nhân viên không khớp hồ sơ định danh hiện có");
+    }
+    return corporatePatient(patient);
+  }
+
+  /** Internal projection deliberately excludes identity documents and contact details. */
+  @Transactional(readOnly = true)
+  public CorporatePatient corporatePatient(Long id) {
+    return corporatePatient(
+        patientRepository
+            .findById(id)
+            .orElseThrow(
+                () ->
+                    new NotFoundException(
+                        PatientErrorCode.PATIENT_NOT_FOUND, "Không tìm thấy bệnh nhân")));
+  }
+
+  /** COMPANY never overwrites VIP, and expired/cancelled memberships restore PERSONAL. */
+  @Transactional
+  public void setCorporateMembership(Long id, boolean enrolled) {
+    Patient patient =
+        patientRepository
+            .findForCorporateUpdate(id)
+            .orElseThrow(
+                () ->
+                    new NotFoundException(
+                        PatientErrorCode.PATIENT_NOT_FOUND, "Không tìm thấy bệnh nhân"));
+    if (patient.getPatientClass() != PatientClass.VIP) {
+      patient.setPatientClass(enrolled ? PatientClass.COMPANY : PatientClass.PERSONAL);
+    }
+  }
+
+  private static CorporatePatient corporatePatient(Patient patient) {
+    return new CorporatePatient(
+        patient.getId(), patient.getPublicId(), patient.getFullName(), patient.getPatientClass());
+  }
+
+  public record CorporatePatient(
+      Long id, UUID publicId, String fullName, PatientClass patientClass) {}
+
+  @Transactional
+  public void lockCorporatePatient(Long id) {
+    patientRepository
+        .findForCorporateUpdate(id)
+        .orElseThrow(
+            () ->
+                new NotFoundException(
+                    PatientErrorCode.PATIENT_NOT_FOUND, "Không tìm thấy bệnh nhân"));
   }
 
   /** One profile by public id. A PATIENT only sees their own; COMPANY gets 403. */

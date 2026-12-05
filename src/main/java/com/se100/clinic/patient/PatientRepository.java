@@ -1,6 +1,7 @@
 package com.se100.clinic.patient;
 
 import com.se100.clinic.patient.enums.IdentityType;
+import jakarta.persistence.LockModeType;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
@@ -8,6 +9,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Slice;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 
@@ -24,6 +26,14 @@ public interface PatientRepository extends JpaRepository<Patient, Long> {
       String identityNumber, Long userId, Pageable pageable);
 
   Optional<Patient> findByUserId(Long userId);
+
+  @Lock(LockModeType.PESSIMISTIC_WRITE)
+  Optional<Patient> findByIdentityTypeAndIdentityIssuerAndIdentityNumber(
+      IdentityType identityType, String identityIssuer, String identityNumber);
+
+  @Lock(LockModeType.PESSIMISTIC_WRITE)
+  @Query("select p from Patient p where p.id = :id")
+  Optional<Patient> findForCorporateUpdate(Long id);
 
   boolean existsByUserId(Long userId);
 
