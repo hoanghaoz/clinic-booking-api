@@ -51,6 +51,53 @@ public class CatalogBookingService {
     return product;
   }
 
+  /** A signed contract pins its package version even after the public catalogue changes. */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public Product lockContractPackage(Long versionId) {
+    PackageVersion version =
+        versions.findById(versionId).orElseThrow(CatalogBookingService::packageNotFound);
+    packages
+        .findByPublicIdForBooking(version.getMedicalPackage().getPublicId())
+        .orElseThrow(CatalogBookingService::packageNotFound);
+    return contractProduct(version);
+  }
+
+  @Transactional(readOnly = true)
+  public Product contractPackageForAvailability(Long versionId) {
+    return contractProduct(
+        versions.findById(versionId).orElseThrow(CatalogBookingService::packageNotFound));
+  }
+
+  private Product contractProduct(PackageVersion version) {
+    if (!BOOKABLE_DURATIONS.contains(version.getConsultationMinutes())
+        || specialtyIds(version.getMedicalPackage()).isEmpty()) {
+      throw new ConflictException(
+          CatalogErrorCode.MEDICAL_PACKAGE_NOT_BOOKABLE,
+          "Gói hợp đồng chưa cấu hình thời lượng hoặc chuyên khoa");
+    }
+    return new Product(
+        version.getId(),
+        null,
+        version.getVersion(),
+        version.getConsultationMinutes(),
+        version.getUnitPrice(),
+        version.getTarget(),
+        version.getMinAge(),
+        version.getMaxAge(),
+        version.getInstruction(),
+        specialtyIds(version.getMedicalPackage()));
+  }
+
+  @Transactional(readOnly = true)
+  public ContractPackageReference contractPackageReference(Long versionId) {
+    PackageVersion version =
+        versions.findById(versionId).orElseThrow(CatalogBookingService::packageNotFound);
+    return new ContractPackageReference(
+        version.getMedicalPackage().getPublicId(), version.getVersion());
+  }
+
+  public record ContractPackageReference(UUID packagePublicId, String version) {}
+
   @Transactional(readOnly = true)
   public Product serviceForAvailability(UUID publicId) {
     return serviceProduct(

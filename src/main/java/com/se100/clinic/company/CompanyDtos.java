@@ -1,0 +1,175 @@
+package com.se100.clinic.company;
+
+import com.se100.clinic.auth.enums.UserRole;
+import com.se100.clinic.company.enums.CompanyStatus;
+import com.se100.clinic.company.enums.ContractMemberStatus;
+import com.se100.clinic.company.enums.CorporateContractStatus;
+import com.se100.clinic.patient.PatientDtos.PatientCreateRequest;
+import com.se100.clinic.patient.enums.PatientClass;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Digits;
+import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.UUID;
+
+public final class CompanyDtos {
+  private CompanyDtos() {}
+
+  public record Actor(Long userId, UserRole role) {}
+
+  public record CompanyRequest(
+      @NotBlank @Size(max = 40) String code,
+      @NotBlank @Size(max = 200) String name,
+      @NotBlank @Size(max = 30) String taxCode,
+      @NotBlank @Size(max = 1000) String address,
+      @Size(max = 150) String contactName,
+      @Email @Size(max = 254) String contactEmail,
+      @Pattern(regexp = "^\\+?[0-9][0-9 .\\-]{6,23}$") String contactPhone,
+      @NotNull CompanyStatus status) {}
+
+  public record CompanyResponse(
+      UUID publicId,
+      String code,
+      String name,
+      String taxCode,
+      String address,
+      String contactName,
+      String contactEmail,
+      String contactPhone,
+      CompanyStatus status) {
+    static CompanyResponse from(Company c) {
+      return new CompanyResponse(
+          c.getPublicId(),
+          c.getCode(),
+          c.getName(),
+          c.getTaxCode(),
+          c.getAddress(),
+          c.getContactName(),
+          c.getContactEmail(),
+          c.getContactPhone(),
+          c.getStatus());
+    }
+  }
+
+  public record RepresentativeRequest(
+      @NotBlank @Size(max = 254) String principal, boolean active) {}
+
+  public record RepresentativeResponse(String principal, boolean active) {}
+
+  public record ContractRequest(
+      @NotBlank @Size(max = 50) String code,
+      @NotNull LocalDate startsOn,
+      @NotNull LocalDate endsOn,
+      @Min(0) @Max(1000) int bookingPriority,
+      @Size(max = 4000) String paymentTerms,
+      @Size(max = 4000) String note,
+      @NotNull CorporateContractStatus status) {}
+
+  public record ContractResponse(
+      UUID publicId,
+      UUID companyPublicId,
+      String code,
+      LocalDate startsOn,
+      LocalDate endsOn,
+      int bookingPriority,
+      String paymentTerms,
+      String note,
+      CorporateContractStatus status) {
+    static ContractResponse from(CorporateContract c) {
+      return new ContractResponse(
+          c.getPublicId(),
+          c.getCompany().getPublicId(),
+          c.getCode(),
+          c.getStartsOn(),
+          c.getEndsOn(),
+          c.getBookingPriority(),
+          c.getPaymentTerms(),
+          c.getNote(),
+          c.getStatus());
+    }
+  }
+
+  public record PackageRequest(
+      @NotNull UUID packagePublicId,
+      @NotBlank @Size(max = 30) String packageVersion,
+      @NotNull @DecimalMin("0.00") @Digits(integer = 13, fraction = 2) BigDecimal agreedPrice,
+      @NotNull @DecimalMin("0.00") @Digits(integer = 13, fraction = 2) BigDecimal depositRequired,
+      @NotNull @Min(1) @Max(1000000) Integer maxParticipants) {}
+
+  public record PackageResponse(
+      Long id,
+      UUID packagePublicId,
+      String packageVersion,
+      BigDecimal agreedPrice,
+      BigDecimal depositRequired,
+      Integer maxParticipants,
+      long enrolled) {}
+
+  public record EmployeeRow(
+      @NotBlank @Size(max = 50) String employeeCode,
+      @NotNull @Valid PatientCreateRequest patient) {}
+
+  public record ImportRequest(
+      @NotEmpty @Size(max = 500) List<@NotNull @Valid EmployeeRow> employees) {}
+
+  public record ImportResponse(int created, int unchanged, List<MemberResponse> members) {}
+
+  public record MemberResponse(
+      Long id,
+      String employeeCode,
+      UUID patientPublicId,
+      String fullName,
+      PatientClass patientClass,
+      ContractMemberStatus status) {}
+
+  public record ScheduleRequest(
+      @NotNull UUID schedulePublicId,
+      @NotNull @Positive Long clinicId,
+      @NotNull @Positive Long doctorId,
+      @NotNull Instant startAt) {}
+
+  public record ScheduleRow(
+      @NotNull @Positive Long memberId, @NotNull @Valid ScheduleRequest booking) {}
+
+  public record BatchScheduleRequest(
+      @NotEmpty @Size(max = 100) List<@NotNull @Valid ScheduleRow> employees) {}
+
+  public record ScheduleResult(
+      Long memberId,
+      com.se100.clinic.appointment.BookingDtos.Ticket ticket,
+      String errorCode,
+      String message) {}
+
+  /** Internal, server-issued terms. Never bind these values from an HTTP request. */
+  public record BookingTerms(
+      Long memberId,
+      Long patientId,
+      Long packageVersionId,
+      BigDecimal agreedPrice,
+      BigDecimal depositRequired,
+      int priority,
+      LocalDate startsOn,
+      LocalDate endsOn) {}
+
+  public record QuoteResponse(
+      BigDecimal price,
+      BigDecimal depositRequired,
+      int priority,
+      LocalDate startsOn,
+      LocalDate endsOn,
+      UUID packagePublicId,
+      String packageVersion,
+      int durationMinutes) {}
+}

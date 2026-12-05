@@ -21,6 +21,12 @@ public class PatientBookingService {
     return findForUser(userId, LockModeType.NONE);
   }
 
+  @Transactional(readOnly = true)
+  public Optional<BookingProfile> forPatient(Long patientId) {
+    return Optional.ofNullable(entityManager.find(Patient.class, patientId))
+        .map(BookingProfile::from);
+  }
+
   /** Every writer checking patient conflicts must take this lock before locking schedules. */
   @Transactional(propagation = Propagation.MANDATORY)
   public Optional<BookingProfile> lockForUser(Long userId) {

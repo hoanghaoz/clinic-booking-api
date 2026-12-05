@@ -52,6 +52,10 @@ class Appointment extends BaseAuditEntity {
   @Column(name = "contract_member_id")
   private Long contractMemberId;
 
+  @Column(name = "booking_priority", nullable = false)
+  @ColumnDefault("0")
+  private int bookingPriority;
+
   @Column(name = "schedule_id", nullable = false)
   private Long scheduleId;
 
