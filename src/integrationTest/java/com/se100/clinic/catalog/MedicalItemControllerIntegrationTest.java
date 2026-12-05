@@ -12,6 +12,8 @@ import com.se100.clinic.catalog.CatalogDtos.MedicalPackageItemAddListDto;
 import com.se100.clinic.catalog.enums.MedicalItemType;
 import com.se100.clinic.catalog.enums.PackageClass;
 import com.se100.clinic.catalog.enums.PackageStatus;
+import com.se100.clinic.doctor.SpecialtyDtos.CreateSpecialtyRequest;
+import com.se100.clinic.doctor.SpecialtyService;
 import com.se100.clinic.shared.api.ApiResult;
 import java.math.BigDecimal;
 import java.util.List;
@@ -39,6 +41,7 @@ class MedicalItemControllerIntegrationTest extends AbstractAdminIntegrationTest 
 
   @Autowired private MedicalItemService medicalItemService;
   @Autowired private MedicalPackageService medicalPackageService;
+  @Autowired private SpecialtyService specialtyService;
 
   private static String tag() {
     return UUID.randomUUID().toString().substring(0, 8);
@@ -178,7 +181,8 @@ class MedicalItemControllerIntegrationTest extends AbstractAdminIntegrationTest 
             30,
             new MedicalPackageItemAddListDto(
                 List.of(new MedicalPackageItemAddDto(item.publicId(), 1, 1))),
-            null);
+            null,
+            List.of(specialtyId()));
 
     assertError(
         HttpMethod.POST,
@@ -202,5 +206,12 @@ class MedicalItemControllerIntegrationTest extends AbstractAdminIntegrationTest 
 
     assertThat(response.getStatusCode()).isEqualTo(status);
     assertThat(response.getBody()).containsEntry("code", code);
+  }
+
+  private Long specialtyId() {
+    String tag = UUID.randomUUID().toString().substring(0, 8);
+    return specialtyService
+        .create(new CreateSpecialtyRequest("SP" + tag, "Specialty " + tag, null))
+        .id();
   }
 }

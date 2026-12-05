@@ -13,6 +13,7 @@ import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
 import java.math.BigDecimal;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -46,11 +47,36 @@ class MedicalPackageDtoValidationTest {
         PackageClass.STANDARD,
         minutes,
         items(),
-        null);
+        null,
+        List.of(1L));
   }
 
   private static List<String> paths(Set<? extends ConstraintViolation<?>> found) {
     return found.stream().map(v -> v.getPropertyPath().toString()).sorted().toList();
+  }
+
+  @Test
+  void create_shouldRequireAtLeastOneSpecialty() {
+    for (List<Long> specialtyIds : Arrays.asList(null, List.<Long>of())) {
+      var request =
+          new MedicalPackageCreateDto(
+              "HPV3",
+              "HPV package",
+              null,
+              null,
+              null,
+              null,
+              null,
+              PackageStatus.OPENING,
+              BigDecimal.ONE,
+              PackageClass.STANDARD,
+              30,
+              items(),
+              null,
+              specialtyIds);
+
+      assertThat(paths(validator.validate(request))).containsExactly("specialtyIds");
+    }
   }
 
   @Test
@@ -63,7 +89,20 @@ class MedicalPackageDtoValidationTest {
   void create_shouldReportEveryMissingRequiredField() {
     var dto =
         new MedicalPackageCreateDto(
-            " ", null, null, null, null, null, null, null, null, null, null, null, null);
+            " ",
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            List.of(1L));
 
     assertThat(paths(validator.validate(dto)))
         .containsExactly(
@@ -112,7 +151,8 @@ class MedicalPackageDtoValidationTest {
             30,
             new MedicalPackageItemAddListDto(
                 List.of(new MedicalPackageItemAddDto(UUID.randomUUID(), 0, 1))),
-            null);
+            null,
+            List.of(1L));
 
     assertThat(paths(validator.validate(dto))).containsExactly("medicalItems.items[0].quantity");
   }
@@ -151,7 +191,7 @@ class MedicalPackageDtoValidationTest {
   void search_shouldRejectOverlongKeyword() {
     var request =
         new MedicalPackageSearchRequestDto(
-            "k".repeat(201), null, null, null, null, null, null, null);
+            "k".repeat(201), null, null, null, null, null, null, null, null);
 
     assertThat(paths(validator.validate(request))).containsExactly("keyword");
   }

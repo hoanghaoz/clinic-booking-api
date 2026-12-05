@@ -12,6 +12,8 @@ import com.se100.clinic.catalog.CatalogDtos.MedicalPackageResponseDto;
 import com.se100.clinic.catalog.enums.MedicalItemType;
 import com.se100.clinic.catalog.enums.PackageClass;
 import com.se100.clinic.catalog.enums.PackageStatus;
+import com.se100.clinic.doctor.SpecialtyDtos.CreateSpecialtyRequest;
+import com.se100.clinic.doctor.SpecialtyService;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
@@ -34,6 +36,7 @@ class MedicalPackageGuestAccessIntegrationTest extends AbstractIntegrationTest {
 
   @Autowired private MedicalPackageService medicalPackageService;
   @Autowired private MedicalItemService medicalItemService;
+  @Autowired private SpecialtyService specialtyService;
 
   @Test
   void list_shouldBeReadableByGuests() {
@@ -93,6 +96,14 @@ class MedicalPackageGuestAccessIntegrationTest extends AbstractIntegrationTest {
             20,
             new MedicalPackageItemAddListDto(
                 List.of(new MedicalPackageItemAddDto(item.publicId(), 1, 1))),
-            Instant.parse("2026-01-01T00:00:00Z")));
+            Instant.parse("2026-01-01T00:00:00Z"),
+            List.of(specialtyId())));
+  }
+
+  private Long specialtyId() {
+    String tag = UUID.randomUUID().toString().substring(0, 8);
+    return specialtyService
+        .create(new CreateSpecialtyRequest("SP" + tag, "Specialty " + tag, null))
+        .id();
   }
 }

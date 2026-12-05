@@ -1,6 +1,7 @@
 package com.se100.clinic.catalog;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.se100.clinic.AbstractIntegrationTest;
 import com.se100.clinic.catalog.CatalogDtos.MedicalItemCreateDto;
@@ -15,6 +16,9 @@ import com.se100.clinic.catalog.enums.MedicalItemType;
 import com.se100.clinic.catalog.enums.PackageClass;
 import com.se100.clinic.catalog.enums.PackageStatus;
 import com.se100.clinic.catalog.enums.TargetGender;
+import com.se100.clinic.doctor.SpecialtyDtos.CreateSpecialtyRequest;
+import com.se100.clinic.doctor.SpecialtyService;
+import com.se100.clinic.shared.error.BusinessException;
 import com.se100.clinic.shared.error.ConflictException;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -37,6 +41,7 @@ class MedicalPackageServiceIntegrationTest extends AbstractIntegrationTest {
 
   @Autowired private MedicalPackageService medicalPackageService;
   @Autowired private MedicalItemService medicalItemService;
+  @Autowired private SpecialtyService specialtyService;
 
   /** One persisted item to put in a package, named uniquely so reruns never clash. */
   private MedicalPackageItemAddListDto oneItem() {
@@ -48,9 +53,90 @@ class MedicalPackageServiceIntegrationTest extends AbstractIntegrationTest {
         List.of(new MedicalPackageItemAddDto(item.publicId(), 1, 1)));
   }
 
-  // TODO(specialties): also @Autowired SpecialtyService, create two specialties, pass their ids
-  // in the create dto, and assert response.specialtyIds() after create and after update (the
-  // composite-key PackageSpeciality rows must persist and survive the version rollover).
+  @Test
+  void create_shouldPersistSpecialties_andKeepThemAcrossVersions() {
+    String tag = tag();
+    Long first = specialtyId();
+    Long second = specialtyId();
+
+    var created = packageIn("S" + tag, List.of(second, first, first));
+    var updated =
+        medicalPackageService.updateMedicalPackage(priceChange("2000000"), created.publicId());
+    var listed =
+        medicalPackageService.list(
+            search("PKGS" + tag, null, null, null, null, null, null, null), PageRequest.of(0, 5));
+
+    assertThat(created.specialtyIds()).containsExactly(first, second);
+    assertThat(updated.specialtyIds()).containsExactly(first, second);
+    assertThat(listed.getContent())
+        .singleElement()
+        .satisfies(row -> assertThat(row.specialtyIds()).containsExactly(first, second));
+  }
+
+  @Test
+  void list_shouldFilterBySpecialty_matchingAnyOfThem() {
+    String tag = tag();
+    Long heart = specialtyId();
+    Long bone = specialtyId();
+    Long skin = specialtyId();
+    packageIn("A" + tag, List.of(heart));
+    packageIn("B" + tag, List.of(bone, heart));
+    packageIn("C" + tag, List.of(skin));
+
+    assertThat(codesIn(tag, List.of(heart))).containsExactly("PKGA" + tag, "PKGB" + tag);
+    assertThat(codesIn(tag, List.of(bone, skin))).containsExactly("PKGB" + tag, "PKGC" + tag);
+    assertThat(codesIn(tag, List.of())).hasSize(3);
+    assertThat(codesIn(tag, null)).hasSize(3);
+  }
+
+  @Test
+  void create_shouldSaveNothing_whenASpecialtyCannotBeUsed() {
+    Long inactive = specialtyId();
+    specialtyService.deactivate(inactive);
+
+    for (Long unusable : List.of(inactive, Long.MAX_VALUE)) {
+      String tag = tag();
+
+      assertThatThrownBy(() -> packageIn(tag, List.of(unusable)))
+          .isInstanceOf(BusinessException.class);
+
+      assertThat(codesIn(tag, null)).isEmpty();
+    }
+  }
+
+  private MedicalPackageResponseDto packageIn(String tag, List<Long> specialtyIds) {
+    return medicalPackageService.createMedicalPackage(
+        new MedicalPackageCreateDto(
+            "PKG" + tag,
+            "Package " + tag,
+            null,
+            null,
+            null,
+            null,
+            null,
+            PackageStatus.OPENING,
+            new BigDecimal("1000000"),
+            PackageClass.STANDARD,
+            30,
+            oneItem(),
+            Instant.parse("2026-01-01T00:00:00Z"),
+            specialtyIds));
+  }
+
+  private static MedicalPackageUpdateDto priceChange(String price) {
+    return new MedicalPackageUpdateDto(
+        null, null, null, null, null, null, null, new BigDecimal(price), null, null, null, null);
+  }
+
+  private List<String> codesIn(String keyword, List<Long> specialtyIds) {
+    var request =
+        new MedicalPackageSearchRequestDto(
+            keyword, null, null, null, null, null, specialtyIds, null, null);
+    return medicalPackageService
+        .list(request, PageRequest.of(0, 20, Sort.by("name")))
+        .map(MedicalPackageResponseDto::code)
+        .getContent();
+  }
 
   @Test
   void createThenUpdate_shouldPersistNextVersion() {
@@ -71,7 +157,8 @@ class MedicalPackageServiceIntegrationTest extends AbstractIntegrationTest {
                 PackageClass.STANDARD,
                 30,
                 oneItem(),
-                Instant.parse("2026-01-01T00:00:00Z")));
+                Instant.parse("2026-01-01T00:00:00Z"),
+                List.of(specialtyId())));
 
     MedicalPackageResponseDto updated =
         medicalPackageService.updateMedicalPackage(
@@ -210,7 +297,7 @@ class MedicalPackageServiceIntegrationTest extends AbstractIntegrationTest {
       BigDecimal minPrice,
       BigDecimal maxPrice) {
     return new MedicalPackageSearchRequestDto(
-        keyword, status, gender, packageClass, minAge, maxAge, minPrice, maxPrice);
+        keyword, status, gender, packageClass, minAge, maxAge, null, minPrice, maxPrice);
   }
 
   /** Package codes matching the filters, ordered by name (A, B, C ...). */
@@ -266,7 +353,8 @@ class MedicalPackageServiceIntegrationTest extends AbstractIntegrationTest {
             packageClass,
             30,
             oneItem(),
-            Instant.parse("2026-01-01T00:00:00Z")));
+            Instant.parse("2026-01-01T00:00:00Z"),
+            List.of(specialtyId())));
   }
 
   /**
@@ -381,5 +469,12 @@ class MedicalPackageServiceIntegrationTest extends AbstractIntegrationTest {
 
     assertThat(outcomes).noneMatch(outcome -> outcome instanceof Exception);
     assertThat(versionNames(created.publicId())).containsExactly("v1.0", "v1.1");
+  }
+
+  private Long specialtyId() {
+    String tag = UUID.randomUUID().toString().substring(0, 8);
+    return specialtyService
+        .create(new CreateSpecialtyRequest("SP" + tag, "Specialty " + tag, null))
+        .id();
   }
 }

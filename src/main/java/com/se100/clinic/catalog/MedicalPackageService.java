@@ -5,6 +5,8 @@ import static com.se100.clinic.catalog.CatalogDtos.*;
 import com.se100.clinic.catalog.enums.TargetGender;
 import com.se100.clinic.shared.error.*;
 import jakarta.persistence.criteria.Predicate;
+import jakarta.persistence.criteria.Root;
+import jakarta.persistence.criteria.Subquery;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
@@ -42,10 +44,8 @@ public class MedicalPackageService {
   private final PackageVersionRepository packageVersionRepository;
   private final MedicalItemRepository medicalItemRepository;
   private final PackageVersionItemRepository packageVersionItemRepository;
-
-  // TODO(specialties): imports needed when re-enabled: SpecialtyService (doctor module),
-  // TODO(specialties): private final PackageSpecialityRepository packageSpecialityRepository;
-  // TODO(specialties): private final SpecialtyService specialtyService;
+  private final PackageSpecialityRepository packageSpecialityRepository;
+  private final CatalogBookingService catalogBookingService;
 
   private static PackageVersion createNewPackageVersion(
       PackageVersionFields dto, PackageVersion base, MedicalPackage medicalPackage) {
@@ -124,16 +124,20 @@ public class MedicalPackageService {
    * Builds the WHERE clause of the list query from whichever filters were supplied. Only the
    * current version of each package is matched, so every package appears exactly once.
    */
-  private static Specification<PackageVersion> matching(MedicalPackageSearchRequestDto request) {
+  private static Specification<PackageVersion> matching(
+      MedicalPackageSearchRequestDto request, boolean inDescription) {
     return (root, query, cb) -> {
       List<Predicate> predicates = new ArrayList<>();
       predicates.add(cb.isNull(root.get("effectiveTo")));
       if (request.keyword() != null && !request.keyword().isBlank()) {
         String pattern = "%" + escapeLike(request.keyword().trim().toLowerCase(Locale.ROOT)) + "%";
+        List<String> searched =
+            inDescription ? List.of("name", "code", "description") : List.of("name", "code");
         predicates.add(
             cb.or(
-                cb.like(cb.lower(root.get("name")), pattern, '\\'),
-                cb.like(cb.lower(root.get("code")), pattern, '\\')));
+                searched.stream()
+                    .map(field -> cb.like(cb.lower(root.get(field)), pattern, '\\'))
+                    .toArray(Predicate[]::new)));
       }
       if (request.status() != null) {
         predicates.add(cb.equal(root.get("status"), request.status()));
@@ -168,6 +172,15 @@ public class MedicalPackageService {
                 cb.isNull(root.get("minAge")),
                 cb.lessThanOrEqualTo(root.get("minAge"), request.maxAge())));
       }
+      if (request.specialtyIds() != null && !request.specialtyIds().isEmpty()) {
+        // A subquery rather than a join: a package matching two ids must still appear once.
+        Subquery<Long> linked = query.subquery(Long.class);
+        Root<PackageSpeciality> link = linked.from(PackageSpeciality.class);
+        linked
+            .select(link.get("id").get("packageId"))
+            .where(link.get("id").get("specialtyId").in(request.specialtyIds()));
+        predicates.add(root.get("medicalPackage").get("id").in(linked));
+      }
       return cb.and(predicates.toArray(Predicate[]::new));
     };
   }
@@ -177,46 +190,19 @@ public class MedicalPackageService {
     return raw.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
   }
 
-  // TODO(specialties): enable together with the specialtyIds field in CatalogDtos.
-  // A package must belong to at least one active specialty. Specialties live in the doctor
-  // module, so they are only checked through SpecialtyService (NOT_FOUND if the id is unknown).
-  // private List<Long> validateSpecialties(List<Long> specialtyIds) {
-  //   if (specialtyIds == null || specialtyIds.isEmpty()) {
-  //     throw new BusinessException(
-  //         CatalogErrorCode.MEDICAL_PACKAGE_SPECIALTY_REQUIRED,
-  //         "A package must belong to at least one specialty");
-  //   }
-  //   List<Long> distinctIds = specialtyIds.stream().distinct().toList();
-  //   for (Long specialtyId : distinctIds) {
-  //     if (!specialtyService.getById(specialtyId).active()) {
-  //       throw new ConflictException(
-  //           CatalogErrorCode.MEDICAL_PACKAGE_SPECIALTY_INACTIVE,
-  //           "Specialty id=" + specialtyId + " is inactive");
-  //     }
-  //   }
-  //   return distinctIds;
-  // }
-  //
-  // private void savePackageSpecialties(MedicalPackage medicalPackage, List<Long> specialtyIds) {
-  //   List<PackageSpeciality> links =
-  //       specialtyIds.stream()
-  //           .map(
-  //               specialtyId -> {
-  //                 PackageSpeciality link = new PackageSpeciality();
-  //                 link.setId(new PackageSpecialityId(medicalPackage.getId(), specialtyId));
-  //                 link.setMedicalPackage(medicalPackage);
-  //                 return link;
-  //               })
-  //           .toList();
-  //   packageSpecialityRepository.saveAll(links);
-  // }
-  //
-  // private List<Long> findSpecialtyIds(MedicalPackage medicalPackage) {
-  //   return packageSpecialityRepository.findAllByMedicalPackage(medicalPackage).stream()
-  //       .map(link -> link.getId().getSpecialtyId())
-  //       .toList();
-  // }
-  //
+  /** Specialty ids of each package, ascending, read with one query for the whole page. */
+  private Map<Long, List<Long>> specialtyIdsByPackage(Collection<MedicalPackage> packages) {
+    if (packages.isEmpty()) {
+      return Map.of();
+    }
+    return packageSpecialityRepository.findAllByMedicalPackageIn(packages).stream()
+        .map(PackageSpeciality::getId)
+        .sorted(Comparator.comparing(PackageSpecialityId::getSpecialtyId))
+        .collect(
+            Collectors.groupingBy(
+                PackageSpecialityId::getPackageId,
+                Collectors.mapping(PackageSpecialityId::getSpecialtyId, Collectors.toList())));
+  }
 
   /** {@code null} -> v1.0; v1.0 -> v1.1; ... v1.10 -> v2.0. */
   static String nextVersion(String lastVersion) {
@@ -238,10 +224,34 @@ public class MedicalPackageService {
   @Transactional(readOnly = true)
   public Page<MedicalPackageResponseDto> list(
       MedicalPackageSearchRequestDto request, Pageable pageable) {
+    return page(request, pageable, false);
+  }
+
+  /**
+   * Like {@link #list}, but the keyword also matches the description.
+   *
+   * @param pageable sorted by names in {@link #SORTABLE_FIELDS} or by {@code id}
+   */
+  @Transactional(readOnly = true)
+  public Page<MedicalPackageResponseDto> search(
+      MedicalPackageSearchRequestDto request, Pageable pageable) {
+    return page(request, pageable, true);
+  }
+
+  private Page<MedicalPackageResponseDto> page(
+      MedicalPackageSearchRequestDto request, Pageable pageable, boolean inDescription) {
     validateSearchRequest(request);
-    return packageVersionRepository
-        .findAll(matching(request), toEntitySort(pageable))
-        .map(version -> MedicalPackageResponseDto.from(version.getMedicalPackage(), version));
+    Page<PackageVersion> versions =
+        packageVersionRepository.findAll(matching(request, inDescription), toEntitySort(pageable));
+    Map<Long, List<Long>> specialtyIds =
+        specialtyIdsByPackage(
+            versions.getContent().stream().map(PackageVersion::getMedicalPackage).toList());
+    return versions.map(
+        version ->
+            MedicalPackageResponseDto.from(
+                version.getMedicalPackage(),
+                version,
+                specialtyIds.getOrDefault(version.getMedicalPackage().getId(), List.of())));
   }
 
   /** The package with its current version and that version's items. */
@@ -385,7 +395,6 @@ public class MedicalPackageService {
       throw new ConflictException(
           CatalogErrorCode.MEDICAL_PACKAGE_EXISTS, "Mã gói khám '" + dto.code() + "' đã tồn tại");
     }
-    // TODO(specialties): List<Long> specialtyIds = validateSpecialties(dto.specialtyIds());
     Map<UUID, MedicalItem> itemsById = loadMedicalItems(dto.medicalItems());
 
     MedicalPackage medicalPackage = new MedicalPackage();
@@ -396,11 +405,14 @@ public class MedicalPackageService {
     PackageVersion packageVersion =
         createNewPackageVersion(dto, new PackageVersion(), medicalPackage);
     packageVersionRepository.save(packageVersion);
-    // TODO(specialties): savePackageSpecialties(medicalPackage, specialtyIds);
+    // Checks every specialty; an unknown or inactive one rolls the whole creation back.
+    List<Long> specialtyIds =
+        catalogBookingService.replacePackageSpecialties(
+            medicalPackage.getPublicId(), dto.specialtyIds());
 
     packageVersionItemRepository.saveAll(
         toVersionItems(packageVersion, dto.medicalItems().items(), itemsById));
-    return MedicalPackageResponseDto.from(medicalPackage, packageVersion);
+    return MedicalPackageResponseDto.from(medicalPackage, packageVersion, specialtyIds);
   }
 
   @Transactional
@@ -428,8 +440,11 @@ public class MedicalPackageService {
             : toVersionItems(newVersion, dto.medicalItems().items(), itemsById);
     packageVersionItemRepository.saveAll(versionItems);
 
-    // TODO(specialties): pass findSpecialtyIds(medicalPackage) to the response
-    return MedicalPackageResponseDto.from(medicalPackage, newVersion);
+    return MedicalPackageResponseDto.from(
+        medicalPackage,
+        newVersion,
+        specialtyIdsByPackage(List.of(medicalPackage))
+            .getOrDefault(medicalPackage.getId(), List.of()));
   }
 
   /**

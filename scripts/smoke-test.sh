@@ -75,10 +75,12 @@ call POST "/medical-items/$ITEM3_ID/activate" 200
 db "item re-activated" "select active from medical_items where public_id = '$ITEM3_ID'" "t"
 
 echo "== Medical packages =="
-call POST /medical-packages 201 "{\"code\":\"PK$SUFFIX\",\"name\":\"Gói $SUFFIX\",\"status\":\"OPENING\",\"price\":500000,\"packageClass\":\"STANDARD\",\"consultationMinutes\":20,\"medicalItems\":{\"items\":[{\"medicalItemPublicId\":\"$ITEM_ID\",\"quantity\":1,\"position\":1}]}}"
+call POST /specialties 201 "{\"code\":\"PS$SUFFIX\",\"name\":\"Gói chuyên khoa $SUFFIX\"}"
+PKG_SPEC="$(jq_of .data.id)"
+call POST /medical-packages 201 "{\"code\":\"PK$SUFFIX\",\"name\":\"Gói $SUFFIX\",\"specialtyIds\":[$PKG_SPEC],\"status\":\"OPENING\",\"price\":500000,\"packageClass\":\"STANDARD\",\"consultationMinutes\":20,\"medicalItems\":{\"items\":[{\"medicalItemPublicId\":\"$ITEM_ID\",\"quantity\":1,\"position\":1}]}}"
 PACKAGE_ID="$(jq_of .data.publicId)"
 check_package "$PACKAGE_ID" "after create"
-call POST /medical-packages 409 "{\"code\":\"PK$SUFFIX\",\"name\":\"Trùng\",\"status\":\"OPENING\",\"price\":1,\"packageClass\":\"STANDARD\",\"consultationMinutes\":20,\"medicalItems\":{\"items\":[{\"medicalItemPublicId\":\"$ITEM_ID\",\"quantity\":1,\"position\":1}]}}"
+call POST /medical-packages 409 "{\"code\":\"PK$SUFFIX\",\"name\":\"Trùng\",\"specialtyIds\":[$PKG_SPEC],\"status\":\"OPENING\",\"price\":1,\"packageClass\":\"STANDARD\",\"consultationMinutes\":20,\"medicalItems\":{\"items\":[{\"medicalItemPublicId\":\"$ITEM_ID\",\"quantity\":1,\"position\":1}]}}"
 call PUT "/medical-packages/$PACKAGE_ID" 200 '{"price":550000}'
 check_package "$PACKAGE_ID" "after price PUT"
 call POST "/medical-packages/$PACKAGE_ID/items" 201 "{\"medicalItemPublicId\":\"$ITEM2_ID\",\"quantity\":2,\"position\":2}"

@@ -53,8 +53,8 @@ public final class CatalogDtos {
         "price",
         "packageClass",
         "consultationMinutes",
-        "medicalItems"
-        // TODO(specialties): add "specialtyIds"
+        "medicalItems",
+        "specialtyIds"
       })
   public record MedicalPackageCreateDto(
       @NotBlank(message = "Mã gói khám không được để trống")
@@ -83,9 +83,13 @@ public final class CatalogDtos {
           Integer consultationMinutes,
       @NotNull(message = "Danh sách hạng mục không được để trống") @Valid
           MedicalPackageItemAddListDto medicalItems,
-      Instant effectiveFrom
-      // TODO(specialties): add `List<Long> specialtyIds` (required, at least one)
-      ) implements PackageVersionFields {}
+      Instant effectiveFrom,
+      @NotEmpty(message = "Gói khám phải thuộc ít nhất một chuyên khoa")
+          List<
+                  @NotNull(message = "Mã chuyên khoa không được null")
+                  @Positive(message = "Mã chuyên khoa phải là số dương") Long>
+              specialtyIds)
+      implements PackageVersionFields {}
 
   /** Same limits as create; every field is optional and a missing one keeps the current value. */
   public record MedicalPackageUpdateDto(
@@ -116,7 +120,7 @@ public final class CatalogDtos {
       PackageClass packageClass,
       Integer minAge,
       Integer maxAge,
-      // TODO(specialties): add `List<Long> specialtyIds` (optional, match any)
+      @Schema(description = "Lọc gói nhận một trong các chuyên khoa này") List<Long> specialtyIds,
       BigDecimal minPrice,
       BigDecimal maxPrice) {}
 
@@ -133,11 +137,11 @@ public final class CatalogDtos {
       BigDecimal price,
       PackageClass packageClass,
       Integer consultationMinutes,
-      Instant effectiveFrom
-      // TODO(specialties): add `List<Long> specialtyIds`
-      ) {
+      Instant effectiveFrom,
+      @Schema(description = "Chuyên khoa nhận đặt lịch cho gói, tăng dần")
+          List<Long> specialtyIds) {
     static MedicalPackageResponseDto from(
-        MedicalPackage medicalPackage, PackageVersion packageVersion) {
+        MedicalPackage medicalPackage, PackageVersion packageVersion, List<Long> specialtyIds) {
       return new MedicalPackageResponseDto(
           medicalPackage.getPublicId(),
           medicalPackage.getCode(),
@@ -151,7 +155,8 @@ public final class CatalogDtos {
           packageVersion.getUnitPrice(),
           packageVersion.getPackageClass(),
           packageVersion.getConsultationMinutes(),
-          packageVersion.getEffectiveFrom());
+          packageVersion.getEffectiveFrom(),
+          specialtyIds);
     }
   }
 
