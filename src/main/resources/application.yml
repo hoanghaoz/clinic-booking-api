@@ -26,6 +26,13 @@ spring:
     enabled: true
     locations: classpath:db/migration
 
+  ai:
+    anthropic:
+      # Empty is allowed: the application still starts, and only calls to the model fail.
+      api-key: ${ANTHROPIC_API_KEY:}
+      chat:
+        model: ${ASSISTANT_MODEL:claude-opus-5-5}
+
   rabbitmq:
     host: ${MQ_HOST:localhost}
     port: ${MQ_PORT:5672}

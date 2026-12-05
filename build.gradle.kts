@@ -21,6 +21,13 @@ repositories {
 	mavenCentral()
 }
 
+// Spring AI 2.0.x is the line built for Spring Boot 4.1; 2.1.x needs Boot 4.2.
+dependencyManagement {
+	imports {
+		mavenBom("org.springframework.ai:spring-ai-bom:2.0.3")
+	}
+}
+
 dependencies {
 	compileOnly("org.projectlombok:lombok")
 	annotationProcessor("org.projectlombok:lombok")
@@ -39,6 +46,7 @@ dependencies {
 	implementation("org.flywaydb:flyway-database-postgresql")
 	implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:3.1.1")
 	implementation("com.google.zxing:core:3.5.4")
+	implementation("org.springframework.ai:spring-ai-starter-model-anthropic")
 	runtimeOnly("org.postgresql:postgresql")
 
 	testImplementation("org.springframework.boot:spring-boot-starter-actuator-test")
