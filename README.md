@@ -166,7 +166,7 @@ class ModularityTests {
 | `examination` | Khám, chỉ định phát sinh, kết quả CLS, Phiếu kết quả, đơn thuốc | Chưa tạo |
 | `billing` | Tạm ứng, quyết toán, hoàn tiền, hóa đơn | Chưa tạo |
 | `violation` | No-show, mã vi phạm, khóa đặt lịch | Chưa tạo |
-| `corporate` | Doanh nghiệp, hợp đồng, upload danh sách khám | Chưa tạo |
+| `company` | Doanh nghiệp, hợp đồng, nhập danh sách khám và xếp lịch HR | [CORP-01/02/03 và PAT-06](docs/company-api.md) |
 | `notification` | Email + in-app (KHÔNG dùng Zalo/SMS) | Chưa tạo |
 | `reporting` | Báo cáo thống kê (chỉ đọc) | Chưa tạo |
 | `shared` | Response wrapper, phân trang, exception/mã lỗi, audit base entity, kiểu dùng chung | **Đầy đủ — nền tảng** |

@@ -10,6 +10,11 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 
 interface AppointmentRepository extends JpaRepository<Appointment, Long> {
+  @Query(
+      "select a from Appointment a where a.contractMemberId = :memberId "
+          + "and a.status not in ('CANCELLED', 'EXPIRED') order by a.id")
+  List<Appointment> findCorporateBooking(Long memberId);
+
   String ACTIVE_FOR_BOOKING =
       """
       a.patientId = :patientId and a.id <> :excludedId and
