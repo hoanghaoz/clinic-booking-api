@@ -21,9 +21,15 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 import org.hibernate.annotations.ColumnDefault;
+import org.hibernate.annotations.DynamicUpdate;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
+/*
+ * Dynamic update: the prescription, summary and result columns are written with SQL by the
+ * clinical services, so saving the clinical notes must only touch the columns that changed.
+ */
+@DynamicUpdate
 @Entity
 @Table(
     name = "medical_visits",

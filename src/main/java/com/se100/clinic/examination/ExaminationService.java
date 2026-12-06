@@ -39,6 +39,7 @@ public class ExaminationService {
   private final MedicalVisitRepository visits;
   private final ExaminationReadRepository reads;
   private final PatientMedicalHistoryService histories;
+  private final VisitAccess access;
   private final Clock clock;
 
   /**
@@ -54,14 +55,14 @@ public class ExaminationService {
 
   @Transactional(readOnly = true)
   public VisitDetail get(UUID visitPublicId, Long doctorId) {
-    return detailOf(requireOwned(visitPublicId, doctorId));
+    return detailOf(access.requireOwned(visitPublicId, doctorId));
   }
 
   /** WAITING → IN_PROGRESS. Calling it again on a started visit changes nothing. */
   @Transactional
   public VisitDetail start(UUID visitPublicId, Long doctorId) {
-    MedicalVisit visit = requireOwned(visitPublicId, doctorId);
-    requireOpen(visit);
+    MedicalVisit visit = access.requireOwned(visitPublicId, doctorId);
+    VisitAccess.requireOpen(visit);
     visit.start(doctorId);
     return saveAndDescribe(visit);
   }
@@ -69,8 +70,8 @@ public class ExaminationService {
   /** Saves symptoms, initial diagnosis, advice and vital signs; the first save starts the visit. */
   @Transactional
   public VisitDetail update(UUID visitPublicId, Long doctorId, UpdateExaminationRequest request) {
-    MedicalVisit visit = requireOwned(visitPublicId, doctorId);
-    requireOpen(visit);
+    MedicalVisit visit = access.requireOwned(visitPublicId, doctorId);
+    VisitAccess.requireOpen(visit);
     if (!request.version().equals(visit.getVersion())) {
       throw versionConflict();
     }
@@ -96,42 +97,12 @@ public class ExaminationService {
    */
   @Transactional(readOnly = true)
   public PatientHistoryResponse patientHistory(UUID visitPublicId, Long doctorId, Long userId) {
-    MedicalVisit visit = requireOwned(visitPublicId, doctorId);
+    MedicalVisit visit = access.requireOwned(visitPublicId, doctorId);
     return new PatientHistoryResponse(
         histories.getSummaryByPatientId(
             visit.getPatientId(), new PatientActor(userId, UserRole.DOCTOR)),
         reads.previousVisits(
             visit.getPatientId(), visit.getId(), visit.getReceivedAt(), HISTORY_LIMIT));
-  }
-
-  /**
-   * The doctor in charge is the primary doctor, or — until one is set — the doctor of the shift the
-   * appointment was booked into.
-   */
-  private MedicalVisit requireOwned(UUID visitPublicId, Long doctorId) {
-    MedicalVisit visit =
-        visits
-            .findByPublicId(visitPublicId)
-            .orElseThrow(
-                () ->
-                    new NotFoundException(
-                        ExaminationErrorCode.VISIT_NOT_FOUND, "Không tìm thấy lượt khám"));
-    Long inCharge =
-        visit.getPrimaryDoctorId() != null
-            ? visit.getPrimaryDoctorId()
-            : reads.scheduleDoctorId(visit.getAppointmentId()).orElse(null);
-    if (!doctorId.equals(inCharge)) {
-      throw new BusinessException(
-          ExaminationErrorCode.VISIT_NOT_ASSIGNED, "Lượt khám không thuộc bác sĩ này");
-    }
-    return visit;
-  }
-
-  private static void requireOpen(MedicalVisit visit) {
-    if (visit.isClosed()) {
-      throw new BusinessException(
-          ExaminationErrorCode.VISIT_CLOSED, "Lượt khám đã đóng hồ sơ, không thể chỉnh sửa");
-    }
   }
 
   private static void validateBloodPressure(Integer systolic, Integer diastolic) {

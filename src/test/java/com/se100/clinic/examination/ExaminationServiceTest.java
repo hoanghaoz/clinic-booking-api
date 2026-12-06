@@ -53,7 +53,11 @@ class ExaminationServiceTest {
   void setUp() {
     service =
         new ExaminationService(
-            visits, reads, histories, Clock.fixed(NOW, ZoneId.of("Asia/Ho_Chi_Minh")));
+            visits,
+            reads,
+            histories,
+            new VisitAccess(visits, reads),
+            Clock.fixed(NOW, ZoneId.of("Asia/Ho_Chi_Minh")));
   }
 
   private MedicalVisit visit(MedicalVisitStatus status, Long primaryDoctorId) {
