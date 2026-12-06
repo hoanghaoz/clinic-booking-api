@@ -8,4 +8,8 @@ interface InvoiceRepository extends JpaRepository<Invoice, Long> {
 
   Optional<Invoice> findFirstByAppointmentIdAndStatusNotOrderById(
       Long appointmentId, InvoiceStatus status);
+
+  /** The invoice still open for new lines; an ISSUED invoice is never changed. */
+  Optional<Invoice> findFirstByAppointmentIdAndStatusOrderById(
+      Long appointmentId, InvoiceStatus status);
 }
