@@ -53,6 +53,29 @@ class AssistantServiceTest {
   }
 
   @Test
+  void chat_shouldAnswerAGreetingWithoutAskingTheModel() {
+    var model = FakeModels.failing();
+    var greeting = new ChatRequest(List.of(new ChatMessage(ChatRole.USER, "Xin chào!")));
+
+    var reply = service(model).chat(USER_ID, greeting);
+
+    assertThat(reply.reply()).contains("Xin chào");
+    assertThat(reply.slots()).isEmpty();
+    assertThat(model.prompts).isEmpty();
+  }
+
+  @Test
+  void chat_shouldStillAskTheModel_whenAGreetingCarriesAQuestion() {
+    var model = FakeModels.answering("Bạn nên khám Cơ xương khớp");
+    var request =
+        new ChatRequest(List.of(new ChatMessage(ChatRole.USER, "Chào bạn, tôi đau đầu gối")));
+
+    assertThat(service(model).chat(USER_ID, request).reply())
+        .isEqualTo("Bạn nên khám Cơ xương khớp");
+    assertThat(model.prompts).hasSize(1);
+  }
+
+  @Test
   void chat_shouldTellTheModelWhatDayItIs() {
     var model = FakeModels.answering("ok");
 

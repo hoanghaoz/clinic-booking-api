@@ -66,7 +66,9 @@ class AssistantChatIntegrationTest extends AbstractIntegrationTest {
             "/api/v1/assistant/chat",
             HttpMethod.POST,
             new HttpEntity<>(
-                Map.of("messages", List.of(Map.of("role", "USER", "content", "Xin chào"))),
+                Map.of(
+                    "messages",
+                    List.of(Map.of("role", "USER", "content", "Tuần sau tôi muốn đi khám"))),
                 headers),
             new ParameterizedTypeReference<Map<String, Object>>() {});
 

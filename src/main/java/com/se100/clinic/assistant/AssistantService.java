@@ -37,6 +37,12 @@ public class AssistantService {
   }
 
   public ChatReply chat(Long userId, ChatRequest request) {
+    // A bare greeting or thanks needs no model: it costs no tokens and works when providers are
+    // down.
+    var shortTalk = ShortTalk.replyTo(request.messages());
+    if (shortTalk.isPresent()) {
+      return new ChatReply(shortTalk.get(), List.of());
+    }
     List<Message> conversation =
         request.messages().stream().map(AssistantService::toModelMessage).toList();
     String rules = RULES + "- Hôm nay là " + LocalDate.now(zone) + ".\n";
