@@ -1,5 +1,6 @@
 package com.se100.clinic.assistant;
 
+import com.se100.clinic.appointment.BookingDtos.CreateRequest;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -9,7 +10,6 @@ import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
-import java.util.UUID;
 
 public final class AssistantDtos {
   private AssistantDtos() {}
@@ -34,20 +34,9 @@ public final class AssistantDtos {
           @Size(max = MAX_MESSAGES, message = "messages tối đa 20 tin")
           List<@NotNull(message = "tin nhắn không được null") @Valid ChatMessage> messages) {}
 
-  /** A free slot with what the booking endpoint needs to take it. */
+  /** A free slot the patient can tap; {@code booking} is the body of POST /api/v1/appointments. */
   public record Slot(
-      UUID schedulePublicId,
-      Long clinicId,
-      String clinicName,
-      Long doctorId,
-      String doctorName,
-      String specialtyName,
-      Instant startAt,
-      Instant endAt,
-      UUID packagePublicId,
-      String packageVersion,
-      UUID servicePublicId,
-      BigDecimal price) {}
+      String doctorName, Instant startAt, Instant endAt, BigDecimal price, CreateRequest booking) {}
 
   public record ChatReply(
       String reply,

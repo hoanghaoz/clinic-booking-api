@@ -34,6 +34,7 @@ import org.springframework.test.context.TestPropertySource;
  */
 @TestPropertySource(properties = "app.assistant.providers=groq")
 class ClinicToolIntegrationTest extends AbstractIntegrationTest {
+  private static final Long USER_ID = 1L;
   private static final List<String> REQUESTS = new CopyOnWriteArrayList<>();
   private static final AtomicReference<String> KEYWORD = new AtomicReference<>();
   // The tool the fake model asks for, and its arguments as JSON.
@@ -97,7 +98,8 @@ class ClinicToolIntegrationTest extends AbstractIntegrationTest {
     ARGUMENTS.set("{\"publicId\":\"" + publicId + "\"}");
 
     var response =
-        assistant.chat(new ChatRequest(List.of(new ChatMessage(ChatRole.USER, "Gói này?"))));
+        assistant.chat(
+            USER_ID, new ChatRequest(List.of(new ChatMessage(ChatRole.USER, "Gói này?"))));
 
     assertThat(response.reply()).isEqualTo("done");
     assertThat(REQUESTS).hasSize(2);
@@ -107,11 +109,18 @@ class ClinicToolIntegrationTest extends AbstractIntegrationTest {
   @Timeout(30)
   void chat_shouldOfferEveryTool() {
     var response =
-        assistant.chat(new ChatRequest(List.of(new ChatMessage(ChatRole.USER, "Có khoa nào?"))));
+        assistant.chat(
+            USER_ID, new ChatRequest(List.of(new ChatMessage(ChatRole.USER, "Có khoa nào?"))));
 
     assertThat(response.reply()).isEqualTo("done");
     assertThat(REQUESTS.getFirst())
-        .contains("list_clinics", "list_specialties", "search_packages", "get_package");
+        .contains(
+            "list_clinics",
+            "list_specialties",
+            "search_packages",
+            "get_package",
+            "find_slots",
+            "show_slots");
   }
 
   private static HttpServer startServer() {
