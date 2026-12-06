@@ -1,7 +1,5 @@
 package com.se100.clinic.examination;
 
-import com.se100.clinic.auth.AuthenticatedUserService;
-import com.se100.clinic.doctor.DoctorSchedulingService;
 import com.se100.clinic.examination.ExaminationDtos.PatientHistoryResponse;
 import com.se100.clinic.examination.ExaminationDtos.QueueItem;
 import com.se100.clinic.examination.ExaminationDtos.UpdateExaminationRequest;
@@ -10,8 +8,6 @@ import com.se100.clinic.examination.enums.MedicalVisitStatus;
 import com.se100.clinic.shared.annotation.DoctorOnly;
 import com.se100.clinic.shared.api.ApiDocs;
 import com.se100.clinic.shared.api.ApiResult;
-import com.se100.clinic.shared.error.BusinessException;
-import com.se100.clinic.shared.error.CommonErrorCode;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -50,20 +46,12 @@ class ExaminationController {
           + " VISIT_CLOSED (409) — lượt khám đã đóng hồ sơ";
 
   private final ExaminationService examinations;
-  private final AuthenticatedUserService users;
-  private final DoctorSchedulingService doctors;
+  private final CurrentActor actor;
 
-  ExaminationController(
-      ExaminationService examinations,
-      AuthenticatedUserService users,
-      DoctorSchedulingService doctors) {
+  ExaminationController(ExaminationService examinations, CurrentActor actor) {
     this.examinations = examinations;
-    this.users = users;
-    this.doctors = doctors;
+    this.actor = actor;
   }
-
-  /** The logged-in doctor: the user id (for the patient module) and the doctor id. */
-  private record Doctor(Long userId, Long doctorId) {}
 
   @GetMapping("/my-queue")
   @Operation(
@@ -83,7 +71,7 @@ class ExaminationController {
           MedicalVisitStatus status) {
     return ApiResult.of(
         examinations.myQueue(
-            currentDoctor(authentication).doctorId(), schedulePublicId, date, status));
+            actor.doctor(authentication).doctorId(), schedulePublicId, date, status));
   }
 
   @GetMapping("/{publicId}")
@@ -99,7 +87,7 @@ class ExaminationController {
       content =
           @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.ERROR_SCHEMA)))
   ApiResult<VisitDetail> get(Authentication authentication, @PathVariable UUID publicId) {
-    return ApiResult.of(examinations.get(publicId, currentDoctor(authentication).doctorId()));
+    return ApiResult.of(examinations.get(publicId, actor.doctor(authentication).doctorId()));
   }
 
   @PostMapping("/{publicId}/start")
@@ -113,7 +101,7 @@ class ExaminationController {
       content =
           @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.ERROR_SCHEMA)))
   ApiResult<VisitDetail> start(Authentication authentication, @PathVariable UUID publicId) {
-    return ApiResult.of(examinations.start(publicId, currentDoctor(authentication).doctorId()));
+    return ApiResult.of(examinations.start(publicId, actor.doctor(authentication).doctorId()));
   }
 
   @PutMapping("/{publicId}/examination")
@@ -139,7 +127,7 @@ class ExaminationController {
       @PathVariable UUID publicId,
       @Valid @RequestBody UpdateExaminationRequest request) {
     return ApiResult.of(
-        examinations.update(publicId, currentDoctor(authentication).doctorId(), request));
+        examinations.update(publicId, actor.doctor(authentication).doctorId(), request));
   }
 
   @GetMapping("/{publicId}/patient-history")
@@ -155,24 +143,7 @@ class ExaminationController {
           @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.ERROR_SCHEMA)))
   ApiResult<PatientHistoryResponse> patientHistory(
       Authentication authentication, @PathVariable UUID publicId) {
-    Doctor doctor = currentDoctor(authentication);
+    CurrentActor.Doctor doctor = actor.doctor(authentication);
     return ApiResult.of(examinations.patientHistory(publicId, doctor.doctorId(), doctor.userId()));
-  }
-
-  private Doctor currentDoctor(Authentication authentication) {
-    Long userId =
-        users
-            .userIdForPrincipal(authentication.getName())
-            .orElseThrow(
-                () -> new BusinessException(CommonErrorCode.AUTH_REQUIRED, "Cần đăng nhập"));
-    Long doctorId =
-        doctors
-            .doctorIdForUser(userId)
-            .orElseThrow(
-                () ->
-                    new BusinessException(
-                        ExaminationErrorCode.VISIT_DOCTOR_PROFILE_NOT_FOUND,
-                        "Tài khoản chưa liên kết với hồ sơ bác sĩ"));
-    return new Doctor(userId, doctorId);
   }
 }
