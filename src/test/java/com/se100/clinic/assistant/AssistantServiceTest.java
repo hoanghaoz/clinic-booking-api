@@ -10,12 +10,16 @@ import com.se100.clinic.assistant.AssistantDtos.ChatRole;
 import com.se100.clinic.doctor.SpecialtyService;
 import com.se100.clinic.facility.FacilitySchedulingService;
 import com.se100.clinic.shared.error.BusinessException;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.MessageType;
 
 class AssistantServiceTest {
+  private static final Long USER_ID = 7L;
+  private static final String TIMEZONE = "Asia/Ho_Chi_Minh";
   private static final ChatRequest REQUEST =
       new ChatRequest(
           List.of(
@@ -25,7 +29,7 @@ class AssistantServiceTest {
 
   @Test
   void chat_shouldAnswerWithTheModelReply_andNoSlotsYet() {
-    var reply = service(FakeModels.answering("Bạn nên đi khám")).chat(REQUEST);
+    var reply = service(FakeModels.answering("Bạn nên đi khám")).chat(USER_ID, REQUEST);
 
     assertThat(reply.reply()).isEqualTo("Bạn nên đi khám");
     assertThat(reply.slots()).isEmpty();
@@ -35,7 +39,7 @@ class AssistantServiceTest {
   void chat_shouldSendTheRules_thenTheConversationInOrder() {
     var model = FakeModels.answering("ok");
 
-    service(model).chat(REQUEST);
+    service(model).chat(USER_ID, REQUEST);
 
     List<Message> sent = model.prompts.getFirst().getInstructions();
     assertThat(sent)
@@ -49,6 +53,16 @@ class AssistantServiceTest {
   }
 
   @Test
+  void chat_shouldTellTheModelWhatDayItIs() {
+    var model = FakeModels.answering("ok");
+
+    service(model).chat(USER_ID, REQUEST);
+
+    String today = LocalDate.now(ZoneId.of(TIMEZONE)).toString();
+    assertThat(model.prompts.getFirst().getInstructions().getFirst().getText()).contains(today);
+  }
+
+  @Test
   void chat_shouldTryTheNextProvider_whenTheReplyIsBlank() {
     var service =
         new AssistantService(
@@ -57,14 +71,15 @@ class AssistantServiceTest {
                     FakeModels.answering("  ").as(ProviderCode.GROQ),
                     FakeModels.answering("from ollama").as(ProviderCode.OLLAMA)),
                 List.of(ProviderCode.GROQ, ProviderCode.OLLAMA)),
-            List.of(clinicTool()));
+            List.of(clinicTool()),
+            TIMEZONE);
 
-    assertThat(service.chat(REQUEST).reply()).isEqualTo("from ollama");
+    assertThat(service.chat(USER_ID, REQUEST).reply()).isEqualTo("from ollama");
   }
 
   @Test
   void chat_shouldThrowUnavailable_whenNoProviderAnswers() {
-    assertThatThrownBy(() -> service(FakeModels.failing()).chat(REQUEST))
+    assertThatThrownBy(() -> service(FakeModels.failing()).chat(USER_ID, REQUEST))
         .isInstanceOf(BusinessException.class)
         .extracting("errorCode")
         .isEqualTo(AssistantErrorCode.ASSISTANT_UNAVAILABLE);
@@ -73,7 +88,8 @@ class AssistantServiceTest {
   private static AssistantService service(FakeModels model) {
     return new AssistantService(
         new ModelChain(List.of(model.as(ProviderCode.GROQ)), List.of(ProviderCode.GROQ)),
-        List.of(clinicTool()));
+        List.of(clinicTool()),
+        TIMEZONE);
   }
 
   private static ClinicTool clinicTool() {
