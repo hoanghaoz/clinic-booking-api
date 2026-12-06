@@ -10,6 +10,8 @@ import com.se100.clinic.shared.error.BusinessException;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -17,10 +19,10 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import lombok.RequiredArgsConstructor;
 import org.springframework.ai.chat.model.ToolContext;
 import org.springframework.ai.tool.annotation.Tool;
 import org.springframework.ai.tool.annotation.ToolParam;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 /**
@@ -31,28 +33,69 @@ import org.springframework.stereotype.Component;
  * the model wrote.
  */
 @Component
-@RequiredArgsConstructor
 class SlotTool implements AssistantTool {
   static final String USER_ID = "userId";
   static final String SHELF = "shelf";
   static final int MAX_DAYS = 7;
-  static final int MAX_OFFERS = 30;
+  static final int MAX_OFFERS = 10;
+
+  private static final DateTimeFormatter LOCAL_TIME =
+      DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
 
   private final AppointmentBookingService booking;
   private final DoctorSchedulingService doctors;
+  private final ZoneId zone;
 
-  /** What the model sees of a slot; {@code ref} is how it points at one later. */
-  record Offer(String ref, Long doctorId, String doctorName, Instant startAt, Instant endAt) {}
-
-  record Offers(BigDecimal price, List<Offer> slots, boolean truncated) {}
-
-  /** A reason the model can explain to the patient. */
-  record Failure(String error) {}
-
-  record Shown(int cards) {}
+  SlotTool(
+      AppointmentBookingService booking,
+      DoctorSchedulingService doctors,
+      @Value("${app.timezone}") String timezone) {
+    this.booking = booking;
+    this.doctors = doctors;
+    this.zone = ZoneId.of(timezone);
+  }
 
   static Map<String, Object> context(Long userId, SlotShelf shelf) {
     return Map.of(USER_ID, userId, SHELF, shelf);
+  }
+
+  private String local(Instant instant) {
+    return LOCAL_TIME.format(instant.atZone(zone));
+  }
+
+  /** The date, or {@code null} when it is missing or not written as yyyy-MM-dd. */
+  private static LocalDate date(String raw) {
+    try {
+      return raw == null ? null : LocalDate.parse(raw.trim());
+    } catch (DateTimeParseException e) {
+      return null;
+    }
+  }
+
+  private static UUID uuid(String raw) {
+    return raw == null || raw.isBlank() ? null : UUID.fromString(raw.trim());
+  }
+
+  private static String invalid(
+      Long clinicId,
+      LocalDate from,
+      LocalDate to,
+      UUID packageId,
+      UUID serviceId,
+      Long specialtyId) {
+    if (clinicId == null) {
+      return "Cần chọn cơ sở: gọi list_clinics để lấy id theo tên người dùng nói";
+    }
+    if ((packageId == null) == (serviceId == null)) {
+      return "Cần đúng một gói khám hoặc một dịch vụ: gọi search_packages để lấy publicId";
+    }
+    if (serviceId != null && specialtyId == null) {
+      return "Dịch vụ lẻ cần chọn thêm chuyên khoa";
+    }
+    if (to.isBefore(from) || ChronoUnit.DAYS.between(from, to) >= MAX_DAYS) {
+      return "Chỉ tìm tối đa " + MAX_DAYS + " ngày mỗi lần, ngày kết thúc không trước ngày bắt đầu";
+    }
+    return null;
   }
 
   @Tool(
@@ -77,15 +120,26 @@ class SlotTool implements AssistantTool {
           Long doctorId) {
     Long userId = (Long) context.getContext().get(USER_ID);
     SlotShelf shelf = (SlotShelf) context.getContext().get(SHELF);
+    LocalDate from = date(fromDate);
+    LocalDate to = date(toDate);
+    if (from == null || to == null) {
+      return new Failure("fromDate và toDate phải có dạng yyyy-MM-dd, ví dụ 2026-12-07");
+    }
+    UUID packageId;
+    UUID serviceId;
     try {
-      LocalDate from = LocalDate.parse(fromDate);
-      LocalDate to = LocalDate.parse(toDate);
-      UUID packageId = uuid(packagePublicId);
-      UUID serviceId = uuid(servicePublicId);
-      String invalid = invalid(clinicId, from, to, packageId, serviceId, specialtyId);
-      if (invalid != null) {
-        return new Failure(invalid);
-      }
+      packageId = uuid(packagePublicId);
+      serviceId = uuid(servicePublicId);
+    } catch (IllegalArgumentException e) {
+      return new Failure(
+          "Mã gói khám hoặc dịch vụ không hợp lệ: dùng publicId do search_packages trả về, không"
+              + " dùng tên");
+    }
+    String invalid = invalid(clinicId, from, to, packageId, serviceId, specialtyId);
+    if (invalid != null) {
+      return new Failure(invalid);
+    }
+    try {
       var found =
           booking.available(
               userId,
@@ -102,8 +156,6 @@ class SlotTool implements AssistantTool {
       return offers(shelf, schedules, found.hasNext(), packageId, serviceId);
     } catch (BusinessException e) {
       return new Failure(e.getMessage());
-    } catch (DateTimeParseException | IllegalArgumentException e) {
-      return new Failure("Ngày phải có dạng yyyy-MM-dd và mã gói hoặc dịch vụ phải đúng định dạng");
     }
   }
 
@@ -117,32 +169,6 @@ class SlotTool implements AssistantTool {
       @ToolParam(description = "Refs returned by find_slots, for example s1") List<String> refs) {
     SlotShelf shelf = (SlotShelf) context.getContext().get(SHELF);
     return new Shown(shelf.show(refs == null ? List.of() : refs));
-  }
-
-  private static UUID uuid(String raw) {
-    return raw == null || raw.isBlank() ? null : UUID.fromString(raw.trim());
-  }
-
-  private static String invalid(
-      Long clinicId,
-      LocalDate from,
-      LocalDate to,
-      UUID packageId,
-      UUID serviceId,
-      Long specialtyId) {
-    if (clinicId == null) {
-      return "Cần chọn cơ sở";
-    }
-    if ((packageId == null) == (serviceId == null)) {
-      return "Cần chọn đúng một gói khám hoặc một dịch vụ";
-    }
-    if (serviceId != null && specialtyId == null) {
-      return "Dịch vụ lẻ cần chọn thêm chuyên khoa";
-    }
-    if (to.isBefore(from) || ChronoUnit.DAYS.between(from, to) >= MAX_DAYS) {
-      return "Chỉ tìm tối đa " + MAX_DAYS + " ngày mỗi lần, ngày kết thúc không trước ngày bắt đầu";
-    }
-    return null;
   }
 
   private Offers offers(
@@ -173,11 +199,22 @@ class SlotTool implements AssistantTool {
                 serviceId);
         var card =
             new Slot(doctor, window.startAt(), window.endAt(), availability.price(), booking);
-        offers.add(
-            new Offer(
-                shelf.keep(card), window.doctorId(), doctor, window.startAt(), window.endAt()));
+        offers.add(new Offer(shelf.keep(card), window.doctorId(), doctor, local(window.startAt())));
       }
     }
     return new Offers(price, offers, truncated);
   }
+
+  /**
+   * What the model sees of a slot. {@code start} is local time (the clinic's zone), so a time the
+   * model repeats to the patient is right; the visit lasts as long as the package says.
+   */
+  record Offer(String ref, Long doctorId, String doctorName, String start) {}
+
+  record Offers(BigDecimal price, List<Offer> slots, boolean truncated) {}
+
+  /** A reason the model can explain to the patient. */
+  record Failure(String error) {}
+
+  record Shown(int cards) {}
 }

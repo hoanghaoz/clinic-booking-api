@@ -40,7 +40,7 @@ class SlotToolTest {
 
   private final AppointmentBookingService booking = mock(AppointmentBookingService.class);
   private final DoctorSchedulingService doctors = mock(DoctorSchedulingService.class);
-  private final SlotTool tool = new SlotTool(booking, doctors);
+  private final SlotTool tool = new SlotTool(booking, doctors, "Asia/Ho_Chi_Minh");
   private final SlotShelf shelf = new SlotShelf();
   private final ToolContext context = new ToolContext(SlotTool.context(USER_ID, shelf));
 
@@ -171,11 +171,21 @@ class SlotToolTest {
   }
 
   @Test
-  void findSlots_shouldFail_whenAnArgumentIsNotWellFormed() {
-    assertThat(tool.findSlots(context, 3L, "ngày mai", TO, PACKAGE.toString(), null, null, null))
-        .isInstanceOf(Failure.class);
-    assertThat(tool.findSlots(context, 3L, FROM, TO, "not-a-uuid", null, null, null))
-        .isInstanceOf(Failure.class);
+  void findSlots_shouldNameTheDate_whenADateIsNotWellFormed() {
+    var bad =
+        (Failure) tool.findSlots(context, 3L, "ngày mai", TO, PACKAGE.toString(), null, null, null);
+    var missing =
+        (Failure) tool.findSlots(context, 3L, FROM, null, PACKAGE.toString(), null, null, null);
+
+    assertThat(bad.error()).contains("yyyy-MM-dd").doesNotContain("search_packages");
+    assertThat(missing.error()).contains("yyyy-MM-dd");
+  }
+
+  @Test
+  void findSlots_shouldNameThePackage_whenItsIdIsNotWellFormed() {
+    var bad = (Failure) tool.findSlots(context, 3L, FROM, TO, "Khám tổng quát", null, null, null);
+
+    assertThat(bad.error()).contains("search_packages").doesNotContain("yyyy-MM-dd");
   }
 
   @Test

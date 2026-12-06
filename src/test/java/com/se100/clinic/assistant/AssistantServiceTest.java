@@ -46,7 +46,7 @@ class AssistantServiceTest {
         .extracting(Message::getMessageType)
         .containsExactly(
             MessageType.SYSTEM, MessageType.USER, MessageType.ASSISTANT, MessageType.USER);
-    assertThat(sent.getFirst().getText()).contains("115", "chẩn đoán");
+    assertThat(sent.getFirst().getText()).contains("115", "Never diagnose");
     assertThat(sent.subList(1, 4))
         .extracting(Message::getText)
         .containsExactly("Xin chào", "Chào bạn", "Tôi đau đầu gối");

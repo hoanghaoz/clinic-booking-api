@@ -45,7 +45,7 @@ public class AssistantService {
     }
     List<Message> conversation =
         request.messages().stream().map(AssistantService::toModelMessage).toList();
-    String rules = RULES + "- Hôm nay là " + LocalDate.now(zone) + ".\n";
+    String rules = RULES + "- Today is " + LocalDate.now(zone) + ".\n";
     // One shelf per attempt: slots found by a provider that failed must not reach the next one.
     return models.call(client -> answer(client, rules, conversation, userId));
   }
