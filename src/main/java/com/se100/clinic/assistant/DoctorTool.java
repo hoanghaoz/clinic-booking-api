@@ -17,18 +17,13 @@ public class DoctorTool implements AssistantTool {
   @Tool(
       name = "list_doctors",
       description =
-          "Searches the doctors currently working: id, name, degree and specialty names. The list"
-              + " covers all clinics together and does not say where a doctor works or when they"
-              + " are free; use find_slots for that")
+          "Working doctors: id, name, degree, specialties. Not per clinic and no free times; use find_slots for those")
   Rows<DoctorCard> getDoctors(
       @ToolParam(
               required = false,
-              description =
-                  "Part of a doctor's name, in Vietnamese with diacritics, without titles such as"
-                      + " BS; omit to list them all")
+              description = "Part of the name with diacritics, no title like BS; omit for all")
           String keyword,
-      @ToolParam(required = false, description = "A specialty id returned by list_specialties")
-          Long specialtyId) {
+      @ToolParam(required = false, description = "From list_specialties") Long specialtyId) {
     var doctors =
         doctorService.list(
             AssistantTool.keyword(keyword),

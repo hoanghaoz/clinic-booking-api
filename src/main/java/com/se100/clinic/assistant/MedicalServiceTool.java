@@ -14,9 +14,7 @@ class MedicalServiceTool implements AssistantTool {
 
   @Tool(
       name = "list_services",
-      description =
-          "Lists the standalone medical services that can be booked on their own: publicId, name,"
-              + " price in VND, duration in minutes, gender and age range")
+      description = "Bookable single services: publicId, name, price in VND, minutes, gender, ages")
   Rows<StandaloneService> listServices() {
     return Rows.of(catalog.listServices(AssistantTool.firstPage("name", "id")));
   }

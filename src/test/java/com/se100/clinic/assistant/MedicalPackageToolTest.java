@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 
 class MedicalPackageToolTest {
   private final MedicalPackageService packages = mock(MedicalPackageService.class);
@@ -54,15 +55,15 @@ class MedicalPackageToolTest {
   }
 
   @Test
-  void searchPackages_shouldReturnTheCheapestFirst_inABoundedPage() {
+  void searchPackages_shouldReturnOnlyTheTenCheapest() {
     when(packages.search(any(), any())).thenReturn(new PageImpl<>(List.of()));
 
     tool.searchPackages(null, null, null, null, null);
 
     var page = ArgumentCaptor.forClass(Pageable.class);
     verify(packages).search(any(), page.capture());
-    assertThat(page.getValue().getPageSize()).isEqualTo(AssistantTool.MAX_ROWS);
-    assertThat(page.getValue().getSort().stream().map(order -> order.getProperty()))
+    assertThat(page.getValue().getPageSize()).isEqualTo(10);
+    assertThat(page.getValue().getSort().stream().map(Sort.Order::getProperty))
         .containsExactly("price", "name", "id");
   }
 
