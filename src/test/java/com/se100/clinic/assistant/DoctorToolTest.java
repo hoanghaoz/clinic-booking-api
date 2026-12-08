@@ -20,20 +20,24 @@ public class DoctorToolTest {
   private final DoctorService doctorService = mock(DoctorService.class);
   private final DoctorTool tool = new DoctorTool(doctorService);
 
+  private static DoctorDtos.DoctorResponse createDoctorResponse(
+      Long id, String name, Long userId, String code, boolean active) {
+    return new DoctorDtos.DoctorResponse(
+        id,
+        userId,
+        code,
+        name,
+        "ThS",
+        EmployeeStatus.WORKING,
+        List.of(new DoctorDtos.DoctorSpecialtyResponse(5L, "TM", "Tim mạch", active)),
+        Instant.EPOCH,
+        null);
+  }
+
   @Test
   void getDoctors_shouldReturnSpecialitiesName() {
     // arrange
-    var found =
-        new DoctorDtos.DoctorResponse(
-            7L,
-            99L,
-            "BS01",
-            "Lan",
-            "ThS",
-            EmployeeStatus.WORKING,
-            List.of(new DoctorDtos.DoctorSpecialtyResponse(5L, "TM", "Tim mạch", true)),
-            Instant.EPOCH,
-            null);
+    var found = createDoctorResponse(7L, "Lan", 99L, "BS01", true);
     when(doctorService.list(eq("Lan"), isNull(), eq(EmployeeStatus.WORKING), any()))
         .thenReturn(new PageImpl<>(List.of(found)));
 
@@ -68,23 +72,22 @@ public class DoctorToolTest {
   @Test
   void getDoctors_shouldReturnEmptySpecialitiesIfItUnActive() {
     // arrange
-    var found =
-        new DoctorDtos.DoctorResponse(
-            7L,
-            99L,
-            "BS01",
-            "Lan",
-            "ThS",
-            EmployeeStatus.WORKING,
-            List.of(new DoctorDtos.DoctorSpecialtyResponse(5L, "TM", "Tim mạch", false)),
-            Instant.EPOCH,
-            null);
-    when(doctorService.list(eq("Lan"), isNull(), eq(EmployeeStatus.WORKING), any()))
-        .thenReturn(new PageImpl<>(List.of(found)));
+    var doctor1 = createDoctorResponse(7L, "Lan", 99L, "BS01", false);
 
     when(doctorService.list(eq("Lan"), isNull(), eq(EmployeeStatus.WORKING), any()))
-        .thenReturn(new PageImpl<>(List.of(found)));
+        .thenReturn(new PageImpl<>(List.of(doctor1)));
 
     assertThat(tool.getDoctors("Lan", null).items().getFirst().specialtyNames().isEmpty()).isTrue();
+  }
+
+  @Test
+  void getDoctors_shouldReturnSpecialitiesIfItActive() {
+    // arrange
+    var doctor2 = createDoctorResponse(8L, "C", 100L, "BS03", true);
+
+    when(doctorService.list(eq("C"), isNull(), eq(EmployeeStatus.WORKING), any()))
+        .thenReturn(new PageImpl<>(List.of(doctor2)));
+
+    assertThat(tool.getDoctors("C", null).items().getFirst().specialtyNames().isEmpty()).isFalse();
   }
 }
