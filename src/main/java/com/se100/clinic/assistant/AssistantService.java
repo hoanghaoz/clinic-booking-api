@@ -6,13 +6,16 @@ import com.se100.clinic.assistant.AssistantDtos.ChatRequest;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.UserMessage;
+import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
+@Slf4j
 @Service
 public class AssistantService {
   // The rules name exactly what the tools can look up; the model must not state anything else.
@@ -36,6 +39,16 @@ public class AssistantService {
     };
   }
 
+  // Numbers only, never the conversation. The totals cover every step of the tool loop.
+  private static void logTokens(ChatResponse response) {
+    var usage = response.getMetadata().getUsage();
+    log.info(
+        "Assistant answered: model={} promptTokens={} completionTokens={}",
+        response.getMetadata().getModel(),
+        usage.getPromptTokens(),
+        usage.getCompletionTokens());
+  }
+
   public ChatReply chat(Long userId, ChatRequest request) {
     // A bare greeting or thanks needs no model: it costs no tokens and works when providers are
     // down.
@@ -53,7 +66,7 @@ public class AssistantService {
   private ChatReply answer(
       ChatClient client, String rules, List<Message> conversation, Long userId) {
     var shelf = new SlotShelf();
-    String reply =
+    ChatResponse response =
         client
             .prompt()
             .system(rules)
@@ -61,7 +74,9 @@ public class AssistantService {
             .tools(tools)
             .toolContext(SlotTool.context(userId, shelf))
             .call()
-            .content();
+            .chatResponse();
+    logTokens(response);
+    String reply = response.getResult().getOutput().getText();
     if (reply == null || reply.isBlank()) {
       throw new IllegalStateException("The model returned no text");
     }

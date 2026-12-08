@@ -2,7 +2,9 @@ package com.se100.clinic.assistant;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import com.se100.clinic.assistant.AssistantDtos.ChatMessage;
 import com.se100.clinic.assistant.AssistantDtos.ChatRequest;
@@ -14,9 +16,24 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.messages.AssistantMessage.ToolCall;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.MessageType;
+import org.springframework.ai.chat.metadata.ChatResponseMetadata;
+import org.springframework.ai.chat.metadata.DefaultUsage;
+import org.springframework.ai.chat.model.ChatModel;
+import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.ai.chat.model.Generation;
+import org.springframework.ai.chat.prompt.ChatOptions;
+import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.ai.model.tool.ToolCallingChatOptions;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.data.domain.PageImpl;
 
+@ExtendWith(OutputCaptureExtension.class)
 class AssistantServiceTest {
   private static final Long USER_ID = 7L;
   private static final String TIMEZONE = "Asia/Ho_Chi_Minh";
@@ -106,6 +123,53 @@ class AssistantServiceTest {
         .isInstanceOf(BusinessException.class)
         .extracting("errorCode")
         .isEqualTo(AssistantErrorCode.ASSISTANT_UNAVAILABLE);
+  }
+
+  @Test
+  void chat_shouldLogTheTokensOfEveryToolRound(CapturedOutput output) {
+    var facilities = mock(FacilitySchedulingService.class);
+    when(facilities.openClinics(any())).thenReturn(new PageImpl<>(List.of()));
+    var service =
+        new AssistantService(
+            new ModelChain(
+                List.of(AiProvider.create(ProviderCode.GROQ, usingOneTool())),
+                List.of(ProviderCode.GROQ)),
+            List.of(new ClinicTool(facilities, mock(SpecialtyService.class))),
+            TIMEZONE);
+
+    service.chat(USER_ID, REQUEST);
+
+    assertThat(output).contains("promptTokens=300 completionTokens=30");
+    assertThat(output).doesNotContain("Tôi đau đầu gối");
+  }
+
+  /** Asks for list_clinics first, then answers; each call reports its own token usage. */
+  private static ChatModel usingOneTool() {
+    return new ChatModel() {
+      private int calls;
+
+      @Override
+      public ChatOptions getOptions() {
+        return ToolCallingChatOptions.builder().build();
+      }
+
+      @Override
+      public ChatResponse call(Prompt prompt) {
+        calls++;
+        var message =
+            calls == 1
+                ? AssistantMessage.builder()
+                    .content("")
+                    .toolCalls(List.of(new ToolCall("call-1", "function", "list_clinics", "{}")))
+                    .build()
+                : new AssistantMessage("ok");
+        return new ChatResponse(
+            List.of(new Generation(message)),
+            ChatResponseMetadata.builder()
+                .usage(new DefaultUsage(100 * calls, 10 * calls))
+                .build());
+      }
+    };
   }
 
   private static AssistantService service(FakeModels model) {
