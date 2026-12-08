@@ -87,7 +87,7 @@ class SlotTool implements AssistantTool {
       return "Cần chọn cơ sở: gọi list_clinics để lấy id theo tên người dùng nói";
     }
     if ((packageId == null) == (serviceId == null)) {
-      return "Cần đúng một gói khám hoặc một dịch vụ: gọi search_packages để lấy publicId";
+      return "Cần đúng một gói khám hoặc một dịch vụ: gọi search_packages hoặc list_services để lấy publicId";
     }
     if (serviceId != null && specialtyId == null) {
       return "Dịch vụ lẻ cần chọn thêm chuyên khoa";
@@ -112,7 +112,7 @@ class SlotTool implements AssistantTool {
           String toDate,
       @ToolParam(required = false, description = "A publicId returned by search_packages")
           String packagePublicId,
-      @ToolParam(required = false, description = "A publicId of a standalone service")
+      @ToolParam(required = false, description = "A publicId returned by list_services")
           String servicePublicId,
       @ToolParam(required = false, description = "A specialty id returned by list_specialties")
           Long specialtyId,
@@ -132,8 +132,8 @@ class SlotTool implements AssistantTool {
       serviceId = uuid(servicePublicId);
     } catch (IllegalArgumentException e) {
       return new Failure(
-          "Mã gói khám hoặc dịch vụ không hợp lệ: dùng publicId do search_packages trả về, không"
-              + " dùng tên");
+          "Mã gói khám hoặc dịch vụ không hợp lệ: dùng publicId do search_packages hoặc list_services trả về,"
+              + " không dùng tên");
     }
     String invalid = invalid(clinicId, from, to, packageId, serviceId, specialtyId);
     if (invalid != null) {
