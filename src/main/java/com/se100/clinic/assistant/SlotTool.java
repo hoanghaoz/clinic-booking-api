@@ -87,7 +87,7 @@ class SlotTool implements AssistantTool {
       return "Cần chọn cơ sở: gọi list_clinics để lấy id theo tên người dùng nói";
     }
     if ((packageId == null) == (serviceId == null)) {
-      return "Cần đúng một gói khám hoặc một dịch vụ: gọi search_packages để lấy publicId";
+      return "Cần đúng một gói khám hoặc một dịch vụ: gọi search_packages hoặc list_services để lấy publicId";
     }
     if (serviceId != null && specialtyId == null) {
       return "Dịch vụ lẻ cần chọn thêm chuyên khoa";
@@ -101,22 +101,16 @@ class SlotTool implements AssistantTool {
   @Tool(
       name = "find_slots",
       description =
-          "Looks up free appointment slots at one clinic. It does not book anything. Needs exactly"
-              + " one of packagePublicId or servicePublicId; a service also needs specialtyId."
-              + " Returns each slot with a ref; call show_slots with the refs to show the patient")
+          "Free slots at one clinic; books nothing. Give exactly one of packagePublicId or servicePublicId; a service also needs specialtyId. Pass the refs to show_slots")
   Object findSlots(
       ToolContext context,
-      @ToolParam(description = "A clinic id returned by list_clinics") Long clinicId,
-      @ToolParam(description = "First day, as yyyy-MM-dd") String fromDate,
-      @ToolParam(description = "Last day, as yyyy-MM-dd; at most 7 days after fromDate")
-          String toDate,
-      @ToolParam(required = false, description = "A publicId returned by search_packages")
-          String packagePublicId,
-      @ToolParam(required = false, description = "A publicId of a standalone service")
-          String servicePublicId,
-      @ToolParam(required = false, description = "A specialty id returned by list_specialties")
-          Long specialtyId,
-      @ToolParam(required = false, description = "Only this doctor, an id from list_doctors")
+      @ToolParam(description = "From list_clinics") Long clinicId,
+      @ToolParam(description = "First day, yyyy-MM-dd") String fromDate,
+      @ToolParam(description = "Last day, yyyy-MM-dd; 7 days at most in total") String toDate,
+      @ToolParam(required = false, description = "From search_packages") String packagePublicId,
+      @ToolParam(required = false, description = "From list_services") String servicePublicId,
+      @ToolParam(required = false, description = "From list_specialties") Long specialtyId,
+      @ToolParam(required = false, description = "Only this doctor, from list_doctors")
           Long doctorId) {
     Long userId = (Long) context.getContext().get(USER_ID);
     SlotShelf shelf = (SlotShelf) context.getContext().get(SHELF);
@@ -132,8 +126,8 @@ class SlotTool implements AssistantTool {
       serviceId = uuid(servicePublicId);
     } catch (IllegalArgumentException e) {
       return new Failure(
-          "Mã gói khám hoặc dịch vụ không hợp lệ: dùng publicId do search_packages trả về, không"
-              + " dùng tên");
+          "Mã gói khám hoặc dịch vụ không hợp lệ: dùng publicId do search_packages hoặc list_services trả về,"
+              + " không dùng tên");
     }
     String invalid = invalid(clinicId, from, to, packageId, serviceId, specialtyId);
     if (invalid != null) {
@@ -159,14 +153,10 @@ class SlotTool implements AssistantTool {
     }
   }
 
-  @Tool(
-      name = "show_slots",
-      description =
-          "Shows slots to the patient as cards they can tap, at most 6. Pass refs returned by"
-              + " find_slots in this conversation turn; unknown refs are ignored")
+  @Tool(name = "show_slots", description = "Shows up to 6 slots as cards the patient can tap")
   Shown showSlots(
       ToolContext context,
-      @ToolParam(description = "Refs returned by find_slots, for example s1") List<String> refs) {
+      @ToolParam(description = "Refs from this turn's find_slots, e.g. s1") List<String> refs) {
     SlotShelf shelf = (SlotShelf) context.getContext().get(SHELF);
     return new Shown(shelf.show(refs == null ? List.of() : refs));
   }

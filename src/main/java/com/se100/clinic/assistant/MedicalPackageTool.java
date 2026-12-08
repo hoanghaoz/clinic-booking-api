@@ -12,34 +12,32 @@ import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.ai.tool.annotation.Tool;
 import org.springframework.ai.tool.annotation.ToolParam;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Component;
 
 /** Medical packages. The catalog is public, so its responses are passed on as they are. */
 @Component
 @RequiredArgsConstructor
 class MedicalPackageTool implements AssistantTool {
+  // Packages carry long texts, and every row is sent back to the model on each later step.
+  static final int MAX_PACKAGES = 10;
+
   private final MedicalPackageService packages;
 
   @Tool(
       name = "search_packages",
       description =
-          "Searches the medical packages currently on offer, cheapest first: publicId, name,"
-              + " description, price in VND, gender, age range and preparation instructions")
+          "Packages on sale, cheapest first, at most 10: publicId, name, description, price in VND, gender, ages, preparation. If truncated, narrow the filters")
   Rows<MedicalPackageResponseDto> searchPackages(
       @ToolParam(
               required = false,
-              description =
-                  "A short phrase from the package name or description, in Vietnamese with"
-                      + " diacritics, for example: tim mạch")
+              description = "Short Vietnamese phrase with diacritics, e.g. tim mạch")
           String keyword,
-      @ToolParam(
-              required = false,
-              description = "Gender of the person to be examined: MALE or FEMALE")
-          TargetGender gender,
-      @ToolParam(required = false, description = "Age of the person to be examined") Integer age,
-      @ToolParam(required = false, description = "Highest price, in VND") BigDecimal maxPrice,
-      @ToolParam(required = false, description = "A specialty id returned by list_specialties")
-          Long specialtyId) {
+      @ToolParam(required = false, description = "MALE or FEMALE") TargetGender gender,
+      @ToolParam(required = false, description = "Age of the patient") Integer age,
+      @ToolParam(required = false, description = "Highest price in VND") BigDecimal maxPrice,
+      @ToolParam(required = false, description = "From list_specialties") Long specialtyId) {
     var request =
         new MedicalPackageSearchRequestDto(
             AssistantTool.keyword(keyword),
@@ -51,14 +49,13 @@ class MedicalPackageTool implements AssistantTool {
             specialtyId == null ? null : List.of(specialtyId),
             null,
             maxPrice);
-    return Rows.of(packages.search(request, AssistantTool.firstPage("price", "name", "id")));
+    return Rows.of(
+        packages.search(request, PageRequest.of(0, MAX_PACKAGES, Sort.by("price", "name", "id"))));
   }
 
-  @Tool(
-      name = "get_package",
-      description = "One medical package with the examination items it includes")
+  @Tool(name = "get_package", description = "One package with its exam items")
   MedicalPackageDetailResponseDto getPackage(
-      @ToolParam(description = "A publicId returned by search_packages") String publicId) {
+      @ToolParam(description = "From search_packages") String publicId) {
     return packages.getMedicalPackage(UUID.fromString(publicId));
   }
 }

@@ -18,21 +18,16 @@ class ClinicTool implements AssistantTool {
   // Without the audit fields of the module's response.
   record Specialty(Long id, String name, String description) {}
 
-  @Tool(
-      name = "list_clinics",
-      description = "Lists the clinic branches that are open: id, name and address")
+  @Tool(name = "list_clinics", description = "Open clinic branches: id, name, address")
   Rows<BookingClinic> listClinics() {
     return Rows.of(facilities.openClinics(AssistantTool.firstPage("name", "id")));
   }
 
-  @Tool(
-      name = "list_specialties",
-      description = "Searches the active medical specialties: id, name and description")
+  @Tool(name = "list_specialties", description = "Active specialties: id, name, description")
   Rows<Specialty> listSpecialties(
       @ToolParam(
               required = false,
-              description =
-                  "Part of a specialty name, in Vietnamese with diacritics; omit to list them all")
+              description = "Part of a Vietnamese name with diacritics; omit for all")
           String keyword) {
     return Rows.of(
         specialties
