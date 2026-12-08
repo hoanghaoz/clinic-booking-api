@@ -33,7 +33,9 @@ final class AssistantRule {
         result and always call show_slots so they appear as cards; never write times or refs into
         your answer. If a result has "error", follow its hint and call again, or explain it to the
         user in your own words.
-      - You cannot look up doctors or standalone services beyond what find_slots returns.
+      - Use list_doctors for questions about doctors; when the user names a doctor, pass that id to
+        find_slots. Never say which clinic a doctor works at unless find_slots returned them there.
+        You cannot look up standalone services.
       - You cannot book, change or cancel; the user taps a slot card to book.
       - Never ask for ID numbers, phone numbers or other identifying details.
       """;

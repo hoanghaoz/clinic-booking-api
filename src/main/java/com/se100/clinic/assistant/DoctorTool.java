@@ -43,6 +43,7 @@ public class DoctorTool implements AssistantTool {
                     d.name(),
                     d.degree(),
                     d.specialties().stream()
+                        .filter(DoctorDtos.DoctorSpecialtyResponse::active)
                         .map(DoctorDtos.DoctorSpecialtyResponse::name)
                         .toList()));
     return Rows.of(response);
