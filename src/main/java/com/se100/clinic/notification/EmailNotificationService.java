@@ -111,6 +111,28 @@ public class EmailNotificationService implements NotificationStrategy {
   }
 
   /**
+   * Retries a previously persisted email notification by its deduplication key. Uses the same
+   * atomic claim as {@link #sendNotification}, so already-sent or in-flight rows are skipped.
+   *
+   * @return true when this call claimed and delivered the email
+   */
+  boolean retryByDedupKey(String dedupKey) {
+    if (!claim(dedupKey)) {
+      return false;
+    }
+    Notification notification =
+        notificationRepository.findByDeduplicationKey(dedupKey).orElseThrow();
+    try {
+      mailSender.send(buildMail(notification));
+      markSent(notification);
+      return true;
+    } catch (MailException e) {
+      markFailed(notification, e);
+      throw e;
+    }
+  }
+
+  /**
    * Creates the PENDING row if it is missing. Losing the insert race to another consumer is fine.
    */
   private void ensureRowExists(
@@ -145,10 +167,13 @@ public class EmailNotificationService implements NotificationStrategy {
   }
 
   private void markFailed(Notification notification, MailException e) {
+    Instant now = clock.instant();
+    long backoffSeconds = 30L * Math.max(1, notification.getAttemptCount());
     notification.setStatus(NotificationStatus.FAILED);
     // Only the exception type: SMTP messages can contain the recipient address.
     notification.setLastError(e.getClass().getSimpleName());
     notification.setLockedUntil(null);
+    notification.setNextAttemptAt(now.plusSeconds(backoffSeconds));
     notificationRepository.save(notification);
   }
 
@@ -163,6 +188,8 @@ public class EmailNotificationService implements NotificationStrategy {
     notification.setType(request.type());
     notification.setTitle(request.title());
     notification.setContent(request.content());
+    notification.setAppointmentId(request.appointmentId());
+    notification.setWaitlistId(request.waitlistId());
     notification.setDeduplicationKey(dedupKey);
     notification.setStatus(NotificationStatus.PENDING);
     notification.setScheduledAt(now);

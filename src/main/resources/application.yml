@@ -126,6 +126,12 @@ app:
     hold-duration: 15m
     # How long after that deadline the slot is released, leaving time for a late payment result.
     hold-grace: 15m
+  waitlist:
+    # How long a waitlist offer holds its slot awaiting patient confirmation.
+    offer-duration: ${WAITLIST_OFFER_DURATION:15m}
+    expiry-cron: "0 * * * * *"
+  notification:
+    waitlist-retry-cron: "*/30 * * * * *"
   payment:
     vnpay:
       # Credentials come from the environment only and have no default. Blank means payments are off.

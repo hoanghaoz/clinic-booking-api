@@ -27,6 +27,11 @@ app:
   booking:
     # Tests run the job themselves.
     hold-expiry-cron: "-"
+  waitlist:
+    # Tests run the job themselves.
+    expiry-cron: "-"
+  notification:
+    waitlist-retry-cron: "-"
   payment:
     vnpay:
       query-cron: "-"

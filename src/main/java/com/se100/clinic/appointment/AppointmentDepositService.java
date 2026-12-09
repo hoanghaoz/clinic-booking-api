@@ -3,6 +3,7 @@ package com.se100.clinic.appointment;
 import com.se100.clinic.appointment.enums.AppointmentAction;
 import com.se100.clinic.appointment.enums.AppointmentActor;
 import com.se100.clinic.appointment.enums.AppointmentStatus;
+import com.se100.clinic.appointment.enums.WaitlistStatus;
 import com.se100.clinic.patient.PatientBookingService;
 import com.se100.clinic.shared.error.ConflictException;
 import com.se100.clinic.shared.error.NotFoundException;
@@ -22,6 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class AppointmentDepositService {
   private final AppointmentRepository appointments;
+  private final AppointmentWaitlistRepository waitlists;
   private final PatientBookingService patients;
   private final EntityManager entityManager;
   private final BookingProperties properties;
@@ -100,6 +102,8 @@ public class AppointmentDepositService {
     history.setNewStartAt(appointment.getStartAt());
     history.setNewEndAt(appointment.getEndAt());
     entityManager.persist(history);
+    waitlists.transitionOfferedByAppointmentId(
+        appointmentId, WaitlistStatus.BOOKED, clock.instant());
   }
 
   /**

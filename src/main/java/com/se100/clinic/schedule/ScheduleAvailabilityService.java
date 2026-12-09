@@ -119,6 +119,69 @@ public class ScheduleAvailabilityService {
         });
   }
 
+  @Transactional(readOnly = true)
+  public List<AvailableWindow> availableWindows(Long scheduleId, int durationMinutes, Instant now) {
+    if (durationMinutes != 20 && durationMinutes != 30) {
+      throw new BusinessException(
+          ScheduleErrorCode.INVALID_CAPACITY, "Thời lượng khám phải là 20 hoặc 30 phút");
+    }
+    DoctorSchedule schedule = scheduleRepository.findById(scheduleId).orElse(null);
+    if (schedule == null || schedule.getStatus() != ScheduleStatus.OPEN) {
+      return List.of();
+    }
+    ScheduleDtos.ScheduleResponse response = schedules.getById(scheduleId);
+    ReservationSnapshot reserved = appointments.reservations(scheduleId);
+    List<DoctorScheduleSlot> slots = slotRepository.findAllByScheduleIdOrderByStartAt(scheduleId);
+    return windows(schedule, response.clinicId(), slots, reserved, durationMinutes, now);
+  }
+
+  /**
+   * True when the requested range contains at least one contiguous block of AVAILABLE (non-blocked)
+   * slots of {@code durationMinutes}, ignoring current bookings and capacity limits.
+   */
+  @Transactional(readOnly = true)
+  public boolean hasPotentialWindow(
+      Long scheduleId, Instant requestedStartAt, Instant requestedEndAt, int durationMinutes) {
+    if (durationMinutes != 20 && durationMinutes != 30) {
+      return false;
+    }
+    DoctorSchedule schedule = scheduleRepository.findById(scheduleId).orElse(null);
+    if (schedule == null || schedule.getStatus() != ScheduleStatus.OPEN) {
+      return false;
+    }
+    List<DoctorScheduleSlot> slots = slotRepository.findAllByScheduleIdOrderByStartAt(scheduleId);
+    int required = durationMinutes / 10;
+    for (int start = 0; start + required <= slots.size(); start++) {
+      Instant firstStart = slots.get(start).getStartAt();
+      if (firstStart.isBefore(requestedStartAt)) {
+        continue;
+      }
+      boolean contiguous = true;
+      Instant end = firstStart;
+      for (int offset = 0; offset < required; offset++) {
+        DoctorScheduleSlot slot = slots.get(start + offset);
+        if (slot.getStatus() != SlotStatus.AVAILABLE
+            || !slot.getStartAt().equals(end)
+            || slot.getEndAt().isAfter(requestedEndAt)) {
+          contiguous = false;
+          break;
+        }
+        end = slot.getEndAt();
+      }
+      if (contiguous) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** Quick check whether any 20- or 30-minute window is currently bookable on this schedule. */
+  @Transactional(readOnly = true)
+  public boolean hasAnyAvailableWindow(Long scheduleId, Instant now) {
+    return !availableWindows(scheduleId, 20, now).isEmpty()
+        || !availableWindows(scheduleId, 30, now).isEmpty();
+  }
+
   static List<AvailableWindow> windows(
       DoctorSchedule schedule,
       Long clinicId,
