@@ -202,6 +202,7 @@ class AppointmentManagementService {
         current.setStatus(AppointmentStatus.CONFIRMED);
         current.setHoldExpiresAt(null);
         history.setAction(AppointmentAction.CONFIRMED);
+        booking.notifyConfirmed(current, original);
       }
       case RESCHEDULE -> {
         if (oldSchedule.equals(destination) && current.getStartAt().equals(request.startAt())) {

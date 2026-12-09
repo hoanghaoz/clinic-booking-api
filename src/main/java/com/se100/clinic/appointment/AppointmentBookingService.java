@@ -14,8 +14,10 @@ import com.se100.clinic.catalog.enums.TargetGender;
 import com.se100.clinic.company.CompanyBookingPolicyService;
 import com.se100.clinic.company.CompanyDtos.BookingTerms;
 import com.se100.clinic.company.CompanyDtos.ScheduleRequest;
+import com.se100.clinic.config.RabbitMQConfig;
 import com.se100.clinic.doctor.DoctorSchedulingService;
 import com.se100.clinic.facility.FacilitySchedulingService;
+import com.se100.clinic.notification.dtos.AppointmentConfirmedMessage;
 import com.se100.clinic.patient.PatientBookingService;
 import com.se100.clinic.patient.PatientBookingService.BookingProfile;
 import com.se100.clinic.patient.PatientPricingService;
@@ -34,15 +36,18 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.ZoneId;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
-import org.springframework.beans.factory.annotation.Value;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.amqp.AmqpException;
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -51,6 +56,8 @@ import org.springframework.validation.annotation.Validated;
 
 @Service
 @Validated
+@RequiredArgsConstructor
+@Slf4j
 public class AppointmentBookingService {
   private static final int PERSONAL_ADVANCE_DAYS = 30;
   private static final String CANCELLATION_POLICY =
@@ -69,39 +76,47 @@ public class AppointmentBookingService {
   private final FacilitySchedulingService facilities;
   private final EntityManager entityManager;
   private final BookingProperties properties;
-  private final ZoneId zone;
+  // The app time zone comes from the Clock bean (app.timezone).
+  private final Clock clock;
   private final PatientPricingService pricing;
   private final CompanyBookingPolicyService corporatePolicy;
+  private final RabbitTemplate rabbitTemplate;
 
-  public AppointmentBookingService(
-      PatientBookingService patients,
-      BookingRestrictionService restrictions,
-      CatalogBookingService catalog,
-      ScheduleService schedules,
-      ScheduleAvailabilityService availability,
-      AppointmentRepository appointments,
-      AppointmentReservationService reservations,
-      DoctorSchedulingService doctors,
-      FacilitySchedulingService facilities,
-      EntityManager entityManager,
-      BookingProperties properties,
-      PatientPricingService pricing,
-      CompanyBookingPolicyService corporatePolicy,
-      @Value("${app.timezone}") String timezone) {
-    this.patients = patients;
-    this.restrictions = restrictions;
-    this.catalog = catalog;
-    this.schedules = schedules;
-    this.availability = availability;
-    this.appointments = appointments;
-    this.reservations = reservations;
-    this.doctors = doctors;
-    this.facilities = facilities;
-    this.entityManager = entityManager;
-    this.properties = properties;
-    this.pricing = pricing;
-    this.corporatePolicy = corporatePolicy;
-    this.zone = ZoneId.of(timezone);
+  private static void requireSpecialty(Product product, Long specialtyId) {
+    if (!product.specialtyIds().isEmpty() && !product.specialtyIds().contains(specialtyId)) {
+      throw new ConflictException(
+          BookingErrorCode.BOOKING_SPECIALTY_MISMATCH,
+          "Chuyên khoa của ca không nhận gói khám này");
+    }
+  }
+
+  private static void requireGender(BookingProfile patient, Product product) {
+    if (product.target() != TargetGender.BOTH
+        && !product.target().name().equals(patient.gender().name())) {
+      throw ineligibleProduct();
+    }
+  }
+
+  private static BusinessException invalidProduct() {
+    return new BusinessException(
+        BookingErrorCode.INVALID_BOOKING_PRODUCT,
+        "Chọn một dịch vụ hoặc gói khám kèm phiên bản và thời lượng phù hợp");
+  }
+
+  private static ConflictException ineligibleProduct() {
+    return new ConflictException(
+        BookingErrorCode.BOOKING_PRODUCT_INELIGIBLE,
+        "Gói khám hoặc dịch vụ không phù hợp độ tuổi hoặc giới tính");
+  }
+
+  private static ConflictException profileRequired() {
+    return new ConflictException(
+        BookingErrorCode.PATIENT_PROFILE_REQUIRED, "Cần hồ sơ bệnh nhân để đặt lịch");
+  }
+
+  private static NotFoundException notFound() {
+    return new NotFoundException(
+        ReservationErrorCode.APPOINTMENT_NOT_FOUND, "Không tìm thấy lịch hẹn");
   }
 
   @Transactional(readOnly = true)
@@ -129,7 +144,7 @@ public class AppointmentBookingService {
     Instant now = Instant.now();
     requireOnlineBooking(patient, now);
     LocalDate latest = lastBookableDate(patient, now);
-    LocalDate today = now.atZone(zone).toLocalDate();
+    LocalDate today = now.atZone(clock.getZone()).toLocalDate();
     LocalDate first = fromDate.isBefore(today) ? today : fromDate;
     LocalDate last = toDate.isAfter(latest) ? latest : toDate;
     Product product = null;
@@ -274,7 +289,7 @@ public class AppointmentBookingService {
     if (!request.startAt().isAfter(now)) {
       throw new BusinessException(BookingErrorCode.BOOKING_START_IN_PAST, "Giờ khám đã qua");
     }
-    LocalDate visitDate = request.startAt().atZone(zone).toLocalDate();
+    LocalDate visitDate = request.startAt().atZone(clock.getZone()).toLocalDate();
     if (corporate == null && visitDate.isAfter(lastBookableDate(patient, now))) {
       throw new BusinessException(
           BookingErrorCode.BOOKING_DATE_LIMIT,
@@ -330,7 +345,38 @@ public class AppointmentBookingService {
     appointments.save(appointment);
     reservations.reserve(appointment.getId());
     recordCreation(appointment, staffId);
+
+    if (appointment.getStatus() == AppointmentStatus.CONFIRMED) {
+      notifyConfirmed(appointment, schedule);
+    }
+
     return ticket(appointment, schedule);
+  }
+
+  /**
+   * Queues the confirmation notice of an appointment that has just become CONFIRMED. A broker
+   * failure is only logged: the appointment stays confirmed without the notice.
+   */
+  void notifyConfirmed(Appointment appointment, ScheduleResponse schedule) {
+    var doctorName = doctors.name(schedule.doctorId());
+    var clinicName = facilities.clinicName(schedule.clinicId());
+    try {
+      rabbitTemplate.convertAndSend(
+          RabbitMQConfig.EXCHANGE,
+          RabbitMQConfig.APPOINTMENT_CONFIRMED_ROUTING_KEY,
+          AppointmentConfirmedMessage.of(
+              appointment.getPatientId(),
+              appointment.getCode(),
+              appointment.getStartAt(),
+              doctorName,
+              clinicName,
+              appointment.getPreparationSnapshot()));
+    } catch (AmqpException e) {
+      log.error(
+          "Failed to send appointment confirmed message for appointment {}: {}",
+          appointment.getCode(),
+          e.getMessage());
+    }
   }
 
   @Transactional(readOnly = true)
@@ -407,7 +453,7 @@ public class AppointmentBookingService {
 
   private LocalDate lastBookableDate(BookingProfile patient, Instant now) {
     return switch (patient.patientClass()) {
-      case PERSONAL -> now.atZone(zone).toLocalDate().plusDays(PERSONAL_ADVANCE_DAYS);
+      case PERSONAL -> now.atZone(clock.getZone()).toLocalDate().plusDays(PERSONAL_ADVANCE_DAYS);
       case VIP, COMPANY -> LocalDate.MAX;
     };
   }
@@ -418,21 +464,6 @@ public class AppointmentBookingService {
         patient.dateOfBirth(),
         patient.gender(),
         corporatePolicy.effectiveClass(patient.id(), patient.patientClass()));
-  }
-
-  private static void requireSpecialty(Product product, Long specialtyId) {
-    if (!product.specialtyIds().isEmpty() && !product.specialtyIds().contains(specialtyId)) {
-      throw new ConflictException(
-          BookingErrorCode.BOOKING_SPECIALTY_MISMATCH,
-          "Chuyên khoa của ca không nhận gói khám này");
-    }
-  }
-
-  private static void requireGender(BookingProfile patient, Product product) {
-    if (product.target() != TargetGender.BOTH
-        && !product.target().name().equals(patient.gender().name())) {
-      throw ineligibleProduct();
-    }
   }
 
   void validateMovedBooking(
@@ -446,7 +477,7 @@ public class AppointmentBookingService {
     if (!start.isAfter(now)) {
       throw new BusinessException(BookingErrorCode.BOOKING_START_IN_PAST, "Giờ khám đã qua");
     }
-    LocalDate date = start.atZone(zone).toLocalDate();
+    LocalDate date = start.atZone(clock.getZone()).toLocalDate();
     Appointment original =
         appointments.findById(appointmentId).orElseThrow(AppointmentBookingService::notFound);
     if (original.getContractMemberId() != null) {
@@ -479,8 +510,8 @@ public class AppointmentBookingService {
     List<Long> sameDay =
         appointments.activeScheduleIds(
             patientId,
-            date.atStartOfDay(zone).toInstant(),
-            date.plusDays(1).atStartOfDay(zone).toInstant(),
+            date.atStartOfDay(clock.getZone()).toInstant(),
+            date.plusDays(1).atStartOfDay(clock.getZone()).toInstant(),
             now,
             excludedId);
     if (schedules.hasScheduleAtOtherClinic(sameDay, schedule)) {
@@ -525,27 +556,5 @@ public class AppointmentBookingService {
         appointment.getDepositRequired(),
         appointment.getHoldExpiresAt(),
         appointment.getPreparationSnapshot());
-  }
-
-  private static BusinessException invalidProduct() {
-    return new BusinessException(
-        BookingErrorCode.INVALID_BOOKING_PRODUCT,
-        "Chọn một dịch vụ hoặc gói khám kèm phiên bản và thời lượng phù hợp");
-  }
-
-  private static ConflictException ineligibleProduct() {
-    return new ConflictException(
-        BookingErrorCode.BOOKING_PRODUCT_INELIGIBLE,
-        "Gói khám hoặc dịch vụ không phù hợp độ tuổi hoặc giới tính");
-  }
-
-  private static ConflictException profileRequired() {
-    return new ConflictException(
-        BookingErrorCode.PATIENT_PROFILE_REQUIRED, "Cần hồ sơ bệnh nhân để đặt lịch");
-  }
-
-  private static NotFoundException notFound() {
-    return new NotFoundException(
-        ReservationErrorCode.APPOINTMENT_NOT_FOUND, "Không tìm thấy lịch hẹn");
   }
 }
