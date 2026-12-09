@@ -130,11 +130,10 @@ class ClinicalRepository {
         Timestamp.from(now));
   }
 
-  void deferOrder(Long orderId, String reason, Instant now) {
+  void deferOrder(Long orderId, String reason) {
     jdbc.update(
-        "update medical_orders set status = 'DEFERRED', deferred_reason = ?, updated_at = ? where id = ?",
+        "update medical_orders set status = 'DEFERRED', deferred_reason = ? where id = ?",
         reason,
-        Timestamp.from(now),
         orderId);
   }
 

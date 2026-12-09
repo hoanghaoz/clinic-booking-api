@@ -207,7 +207,7 @@ public class ClinicalOrderService {
           "Chỉ hoãn hạng mục đang hoạt động và chưa có kết quả");
     }
     String explanation = reason.strip();
-    clinical.deferOrder(order.id(), explanation, clock.instant());
+    clinical.deferOrder(order.id(), explanation);
     violations.recordPreparationNotFollowed(
         visit.getPatientId(), visit.getAppointmentId(), order.id(), explanation, clock.instant());
     return clinical.orderDetail(order.id()).orElseThrow();
