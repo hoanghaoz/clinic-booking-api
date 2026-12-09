@@ -16,6 +16,10 @@ public class RabbitMQConfig {
   public static final String ROUTING_KEY = "card.expiring";
   public static final String DLX = "notification.dlx";
   public static final String DLQ = "notification.card-expiry.dlq";
+  public static final String APPOINTMENT_CONFIRMED_QUEUE =
+      "notification.appointment-confirmed.queue";
+  public static final String APPOINTMENT_CONFIRMED_ROUTING_KEY = "appointment.confirmed";
+  public static final String APPOINTMENT_CONFIRMED_DLQ = "notification.appointment-confirmed.dlq";
 
   @Bean
   DirectExchange notificationExchange() {
@@ -51,6 +55,34 @@ public class RabbitMQConfig {
   @Bean
   Binding deadLetterBinding() {
     return BindingBuilder.bind(deadLetterQueue()).to(deadLetterExchange()).with(ROUTING_KEY);
+  }
+
+  @Bean
+  Queue appointmentConfirmedQueue() {
+    return QueueBuilder.durable(APPOINTMENT_CONFIRMED_QUEUE)
+        .quorum()
+        .deadLetterExchange(DLX)
+        .deadLetterRoutingKey(APPOINTMENT_CONFIRMED_ROUTING_KEY)
+        .build();
+  }
+
+  @Bean
+  Queue appointmentConfirmedDeadLetterQueue() {
+    return QueueBuilder.durable(APPOINTMENT_CONFIRMED_DLQ).quorum().build();
+  }
+
+  @Bean
+  Binding appointmentConfirmedBinding() {
+    return BindingBuilder.bind(appointmentConfirmedQueue())
+        .to(notificationExchange())
+        .with(APPOINTMENT_CONFIRMED_ROUTING_KEY);
+  }
+
+  @Bean
+  Binding appointmentConfirmedDeadLetterBinding() {
+    return BindingBuilder.bind(appointmentConfirmedDeadLetterQueue())
+        .to(deadLetterExchange())
+        .with(APPOINTMENT_CONFIRMED_ROUTING_KEY);
   }
 
   // Send/receive message bodies as JSON instead of Java serialization.
