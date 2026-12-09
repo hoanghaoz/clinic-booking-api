@@ -29,6 +29,7 @@ import com.se100.clinic.examination.enums.MedicalVisitStatus;
 import com.se100.clinic.payment.InvoiceChargeService;
 import com.se100.clinic.shared.error.BusinessException;
 import com.se100.clinic.shared.error.ErrorCode;
+import com.se100.clinic.violation.PatientViolationService;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
@@ -55,6 +56,7 @@ class ClinicalOrderServiceTest {
   @Mock private ExaminationReadRepository reads;
   @Mock private ClinicalRepository clinical;
   @Mock private InvoiceChargeService charges;
+  @Mock private PatientViolationService violations;
 
   private ClinicalOrderService service;
 
@@ -66,7 +68,8 @@ class ClinicalOrderServiceTest {
             clinical,
             reads,
             charges,
-            Clock.fixed(NOW, ZoneId.of("Asia/Ho_Chi_Minh")));
+            Clock.fixed(NOW, ZoneId.of("Asia/Ho_Chi_Minh")),
+            violations);
   }
 
   private MedicalVisit visit(MedicalVisitStatus status, Long primaryDoctorId) {
@@ -93,7 +96,8 @@ class ClinicalOrderServiceTest {
         MedicalOrderStatus.COMPLETED,
         new BigDecimal("250000"),
         NOW,
-        result);
+        result,
+        null);
   }
 
   private static void assertFailsWith(ErrorCode expected, ThrowingCallable call) {

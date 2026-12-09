@@ -14,6 +14,7 @@ import com.se100.clinic.payment.InvoiceChargeService;
 import com.se100.clinic.shared.error.BusinessException;
 import com.se100.clinic.shared.error.ConflictException;
 import com.se100.clinic.shared.error.NotFoundException;
+import com.se100.clinic.violation.PatientViolationService;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -52,6 +53,7 @@ public class ClinicalOrderService {
   private final ExaminationReadRepository reads;
   private final InvoiceChargeService charges;
   private final Clock clock;
+  private final PatientViolationService violations;
 
   /** Who enters a result: a doctor (doctorId set) or function room staff (staffId set). */
   public record ResultAuthor(Long doctorId, Long staffId) {
@@ -186,6 +188,28 @@ public class ClinicalOrderService {
     if (order.resultStatus() == MedicalResultStatus.DRAFT) {
       clinical.markVerified(order.id(), doctorId, clock.instant());
     }
+    return clinical.orderDetail(order.id()).orElseThrow();
+  }
+
+  @Transactional
+  public OrderDetail defer(UUID orderPublicId, Long doctorId, String reason) {
+    LockedOrder order = lock(orderPublicId);
+    MedicalVisit visit = access.requireOwned(order.visitId(), doctorId);
+    VisitAccess.requireOpen(visit);
+    if (order.status() == MedicalOrderStatus.DEFERRED) {
+      return clinical.orderDetail(order.id()).orElseThrow();
+    }
+    if (order.status() == MedicalOrderStatus.COMPLETED
+        || order.status() == MedicalOrderStatus.CANCELLED
+        || order.resultStatus() != null) {
+      throw new ConflictException(
+          ExaminationErrorCode.ORDER_NOT_ACTIVE,
+          "Chỉ hoãn hạng mục đang hoạt động và chưa có kết quả");
+    }
+    String explanation = reason.strip();
+    clinical.deferOrder(order.id(), explanation, clock.instant());
+    violations.recordPreparationNotFollowed(
+        visit.getPatientId(), visit.getAppointmentId(), order.id(), explanation, clock.instant());
     return clinical.orderDetail(order.id()).orElseThrow();
   }
 
