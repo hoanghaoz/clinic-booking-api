@@ -1,0 +1,43 @@
+package com.se100.clinic.outbox;
+
+import java.time.Instant;
+import java.util.List;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+public interface OutboxRepository extends JpaRepository<OutboxMessage, Long> {
+
+  @Query(
+      value =
+          "select * "
+              + "from outbox_messages o "
+              + "where o.status = 'PENDING' "
+              + "and o.nextAttemptAt <= :now "
+              + "order by nextAttemptAt ,id "
+              + "limit :limit "
+              + "for update skip locked ",
+      nativeQuery = true)
+  List<OutboxMessage> findOutboxMessageToProcess(@Param("now") Instant now, int limit);
+
+
+  @Modifying(clearAutomatically = true)
+  @Query("update OutboxMessage o " +
+    "set o.nextAttemptAt = :nextAttemptAt, o.attemptCount = o.attemptCount + 1 " +
+    "where o.id in :ids")
+  int markNextAttemptAt(@Param("nextAttemptAt") Instant nextAttemptAt, @Param("id") List<Long> ids);
+
+  @Modifying(clearAutomatically = true)
+  @Query("update OutboxMessage o " +
+    "set o.status = OutboxStatus.SENT, o.attemptCount = o.attemptCount + 1 " +
+    "where o.id = :id and o.status = OutboxStatus.PENDING")
+  int markSent(@Param("id") Long id);
+
+  @Modifying(clearAutomatically = true)
+  @Query("update OutboxMessage o " +
+    "set o.status = OutboxStatus.FAILED " +
+    "where o.id = :id and o.status = OutboxStatus.PENDING")
+  int markFailed(@Param("id") Long id);
+}
+

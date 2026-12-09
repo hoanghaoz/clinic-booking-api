@@ -142,6 +142,13 @@ app:
       connect-timeout: 10s
       read-timeout: 30s
 
+  outbox:
+    # How long to wait before retrying a failed message.
+    retry-delay: 30s
+    # How many times to retry a failed message before giving up.
+    max-retries: 5
+    is-enabled: true
+
 management:
   endpoints:
     web:
