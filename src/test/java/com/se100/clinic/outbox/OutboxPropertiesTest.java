@@ -13,6 +13,14 @@ import org.springframework.mock.env.MockEnvironment;
 
 class OutboxPropertiesTest {
 
+  private static OutboxProperties bind() throws IOException {
+    MockEnvironment environment = new MockEnvironment();
+    new YamlPropertySourceLoader()
+        .load("application", new ClassPathResource("application.yml"))
+        .forEach(environment.getPropertySources()::addLast);
+    return Binder.get(environment).bind("app.outbox", OutboxProperties.class).get();
+  }
+
   @Test
   void applicationYml_shouldRetryAfterThirtySeconds_atMostFiveTimes() throws IOException {
     OutboxProperties properties = bind();
@@ -24,7 +32,7 @@ class OutboxPropertiesTest {
   @Test
   void retryDelayThatIsMissingOrNotPositive_shouldBeRejected() {
     for (Duration delay : new Duration[] {Duration.ZERO, Duration.ofSeconds(-1), null}) {
-      assertThatThrownBy(() -> new OutboxProperties(delay, 5))
+      assertThatThrownBy(() -> new OutboxProperties(delay, 5, true))
           .isInstanceOf(IllegalArgumentException.class)
           .hasMessageContaining("retry-delay");
     }
@@ -32,21 +40,13 @@ class OutboxPropertiesTest {
 
   @Test
   void negativeMaxRetries_shouldBeRejected() {
-    assertThatThrownBy(() -> new OutboxProperties(Duration.ofSeconds(30), -1))
+    assertThatThrownBy(() -> new OutboxProperties(Duration.ofSeconds(30), -1, true))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("max-retries");
   }
 
   @Test
   void zeroMaxRetries_shouldBeAllowed_meaningTheMessageIsTriedOnce() {
-    assertThat(new OutboxProperties(Duration.ofSeconds(30), 0).maxRetries()).isZero();
-  }
-
-  private static OutboxProperties bind() throws IOException {
-    MockEnvironment environment = new MockEnvironment();
-    new YamlPropertySourceLoader()
-        .load("application", new ClassPathResource("application.yml"))
-        .forEach(environment.getPropertySources()::addLast);
-    return Binder.get(environment).bind("app.outbox", OutboxProperties.class).get();
+    assertThat(new OutboxProperties(Duration.ofSeconds(30), 0, true).maxRetries()).isZero();
   }
 }
