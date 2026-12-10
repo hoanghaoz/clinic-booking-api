@@ -14,8 +14,11 @@ public class RabbitMQConfig {
   public static final String EXCHANGE = "notification.exchange";
   public static final String QUEUE = "notification.card-expiry.queue";
   public static final String ROUTING_KEY = "card.expiring";
+  public static final String WAITLIST_OFFER_QUEUE = "notification.waitlist-offer.queue";
+  public static final String WAITLIST_OFFER_ROUTING_KEY = "waitlist.offered";
   public static final String DLX = "notification.dlx";
   public static final String DLQ = "notification.card-expiry.dlq";
+  public static final String WAITLIST_OFFER_DLQ = "notification.waitlist-offer.dlq";
 
   @Bean
   DirectExchange notificationExchange() {
@@ -51,6 +54,34 @@ public class RabbitMQConfig {
   @Bean
   Binding deadLetterBinding() {
     return BindingBuilder.bind(deadLetterQueue()).to(deadLetterExchange()).with(ROUTING_KEY);
+  }
+
+  @Bean
+  Queue waitlistOfferQueue() {
+    return QueueBuilder.durable(WAITLIST_OFFER_QUEUE)
+        .quorum()
+        .deadLetterExchange(DLX)
+        .deadLetterRoutingKey(WAITLIST_OFFER_ROUTING_KEY)
+        .build();
+  }
+
+  @Bean
+  Queue waitlistOfferDeadLetterQueue() {
+    return QueueBuilder.durable(WAITLIST_OFFER_DLQ).quorum().build();
+  }
+
+  @Bean
+  Binding waitlistOfferBinding() {
+    return BindingBuilder.bind(waitlistOfferQueue())
+        .to(notificationExchange())
+        .with(WAITLIST_OFFER_ROUTING_KEY);
+  }
+
+  @Bean
+  Binding waitlistOfferDeadLetterBinding() {
+    return BindingBuilder.bind(waitlistOfferDeadLetterQueue())
+        .to(deadLetterExchange())
+        .with(WAITLIST_OFFER_ROUTING_KEY);
   }
 
   // Send/receive message bodies as JSON instead of Java serialization.

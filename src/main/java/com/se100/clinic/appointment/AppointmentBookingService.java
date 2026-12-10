@@ -53,7 +53,7 @@ import org.springframework.validation.annotation.Validated;
 @Validated
 public class AppointmentBookingService {
   private static final int PERSONAL_ADVANCE_DAYS = 30;
-  private static final String CANCELLATION_POLICY =
+  static final String CANCELLATION_POLICY =
       """
       {"freeCancellationHours":24,"eligibleDepositRefundPercent":100}
       """;
@@ -510,6 +510,10 @@ public class AppointmentBookingService {
     history.setNewStartAt(appointment.getStartAt());
     history.setNewEndAt(appointment.getEndAt());
     entityManager.persist(history);
+  }
+
+  Ticket ticketFor(Appointment appointment, ScheduleResponse schedule) {
+    return ticket(appointment, schedule);
   }
 
   private Ticket ticket(Appointment appointment, ScheduleResponse schedule) {

@@ -63,6 +63,8 @@ public class InAppNotificationService implements NotificationStrategy {
     notification.setType(request.type());
     notification.setTitle(request.title());
     notification.setContent(request.content());
+    notification.setAppointmentId(request.appointmentId());
+    notification.setWaitlistId(request.waitlistId());
     notification.setDeduplicationKey(dedupKey);
     // No separate sending step for in-app: the row is the delivery, so it is already SENT.
     notification.setStatus(NotificationStatus.SENT);

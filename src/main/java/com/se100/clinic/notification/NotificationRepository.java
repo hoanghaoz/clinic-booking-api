@@ -2,8 +2,10 @@ package com.se100.clinic.notification;
 
 import com.se100.clinic.notification.enums.NotificationChannel;
 import com.se100.clinic.notification.enums.NotificationStatus;
+import com.se100.clinic.notification.enums.NotificationType;
 import java.time.Instant;
 import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
@@ -81,4 +83,22 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
       Instant lockedUntil,
       NotificationStatus processing,
       Collection<NotificationStatus> claimable);
+
+  @Query(
+      """
+      SELECT n.deduplicationKey
+      FROM Notification n
+      WHERE n.channel = :channel
+        AND n.type = :type
+        AND n.status IN :retryable
+        AND n.attemptCount < n.maxAttempts
+        AND n.nextAttemptAt <= :now
+      ORDER BY n.nextAttemptAt ASC, n.id ASC
+      """)
+  List<String> findRetryableKeys(
+      NotificationChannel channel,
+      NotificationType type,
+      Collection<NotificationStatus> retryable,
+      Instant now,
+      Pageable pageable);
 }

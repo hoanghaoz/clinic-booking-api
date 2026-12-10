@@ -21,17 +21,42 @@ public record NotificationRequest(
     String title,
     String content,
     String dedupKey,
-    Set<NotificationChannel> channels) {
+    Set<NotificationChannel> channels,
+    Long appointmentId,
+    Long waitlistId) {
 
   public NotificationRequest {
     // Treat null as "no preference" and make the set immutable.
     channels = channels == null ? Set.of() : Set.copyOf(channels);
   }
 
+  public NotificationRequest(
+      NotificationType type,
+      Long patientId,
+      String title,
+      String content,
+      String dedupKey,
+      Set<NotificationChannel> channels) {
+    this(type, patientId, title, content, dedupKey, channels, null, null);
+  }
+
   /** A notification that goes out on every available channel. */
   public static NotificationRequest forAllChannels(
       NotificationType type, Long patientId, String title, String content, String dedupKey) {
-    return new NotificationRequest(type, patientId, title, content, dedupKey, Set.of());
+    return new NotificationRequest(type, patientId, title, content, dedupKey, Set.of(), null, null);
+  }
+
+  /** A notification for all channels linked to an appointment and/or waitlist entry. */
+  public static NotificationRequest forAllChannels(
+      NotificationType type,
+      Long patientId,
+      String title,
+      String content,
+      String dedupKey,
+      Long appointmentId,
+      Long waitlistId) {
+    return new NotificationRequest(
+        type, patientId, title, content, dedupKey, Set.of(), appointmentId, waitlistId);
   }
 
   public boolean isForAllChannels() {

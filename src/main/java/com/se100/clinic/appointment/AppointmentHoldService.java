@@ -3,6 +3,7 @@ package com.se100.clinic.appointment;
 import com.se100.clinic.appointment.enums.AppointmentAction;
 import com.se100.clinic.appointment.enums.AppointmentActor;
 import com.se100.clinic.appointment.enums.AppointmentStatus;
+import com.se100.clinic.appointment.enums.WaitlistStatus;
 import com.se100.clinic.schedule.ScheduleService;
 import jakarta.persistence.EntityManager;
 import java.time.Clock;
@@ -17,6 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 class AppointmentHoldService {
   private final AppointmentRepository appointments;
+  private final AppointmentWaitlistRepository waitlists;
   private final AppointmentReservationService reservations;
   private final ScheduleService schedules;
   private final EntityManager entityManager;
@@ -63,6 +65,8 @@ class AppointmentHoldService {
     history.setNewEndAt(appointment.getEndAt());
     entityManager.persist(history);
     reservations.release(appointmentId);
+    waitlists.transitionOfferedByAppointmentId(
+        appointmentId, WaitlistStatus.EXPIRED, clock.instant());
     return true;
   }
 
