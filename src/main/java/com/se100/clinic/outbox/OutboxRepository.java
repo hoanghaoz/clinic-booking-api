@@ -13,9 +13,9 @@ public interface OutboxRepository extends JpaRepository<OutboxMessage, Long> {
       value =
           "select * "
               + "from outbox_messages o "
-              + "where o.status = 'PENDING' "
-              + "and o.nextAttemptAt <= :now "
-              + "order by nextAttemptAt ,id "
+              + "where status = 'PENDING' "
+              + "and next_attempt_at <= :now "
+              + "order by next_attempt_at ,id "
               + "limit :limit "
               + "for update skip locked ",
       nativeQuery = true)
@@ -26,7 +26,7 @@ public interface OutboxRepository extends JpaRepository<OutboxMessage, Long> {
   @Query("update OutboxMessage o " +
     "set o.nextAttemptAt = :nextAttemptAt, o.attemptCount = o.attemptCount + 1 " +
     "where o.id in :ids")
-  int markNextAttemptAt(@Param("nextAttemptAt") Instant nextAttemptAt, @Param("id") List<Long> ids);
+  int markNextAttemptAt(@Param("nextAttemptAt") Instant nextAttemptAt, @Param("ids") List<Long> ids);
 
   @Modifying(clearAutomatically = true)
   @Query("update OutboxMessage o " +

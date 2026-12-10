@@ -18,6 +18,7 @@ import com.se100.clinic.config.RabbitMQConfig;
 import com.se100.clinic.doctor.DoctorSchedulingService;
 import com.se100.clinic.facility.FacilitySchedulingService;
 import com.se100.clinic.notification.dtos.AppointmentConfirmedMessage;
+import com.se100.clinic.outbox.OutboxService;
 import com.se100.clinic.patient.PatientBookingService;
 import com.se100.clinic.patient.PatientBookingService.BookingProfile;
 import com.se100.clinic.patient.PatientPricingService;
@@ -81,6 +82,7 @@ public class AppointmentBookingService {
   private final PatientPricingService pricing;
   private final CompanyBookingPolicyService corporatePolicy;
   private final RabbitTemplate rabbitTemplate;
+  private final OutboxService outboxService;
 
   private static void requireSpecialty(Product product, Long specialtyId) {
     if (!product.specialtyIds().isEmpty() && !product.specialtyIds().contains(specialtyId)) {
@@ -360,23 +362,17 @@ public class AppointmentBookingService {
   void notifyConfirmed(Appointment appointment, ScheduleResponse schedule) {
     var doctorName = doctors.name(schedule.doctorId());
     var clinicName = facilities.clinicName(schedule.clinicId());
-    try {
-      rabbitTemplate.convertAndSend(
-          RabbitMQConfig.EXCHANGE,
-          RabbitMQConfig.APPOINTMENT_CONFIRMED_ROUTING_KEY,
-          AppointmentConfirmedMessage.of(
-              appointment.getPatientId(),
-              appointment.getCode(),
-              appointment.getStartAt(),
-              doctorName,
-              clinicName,
-              appointment.getPreparationSnapshot()));
-    } catch (AmqpException e) {
-      log.error(
-          "Failed to send appointment confirmed message for appointment {}: {}",
+    outboxService.createOutboxMessage(
+      AppointmentConfirmedMessage.of(
+          appointment.getPatientId(),
           appointment.getCode(),
-          e.getMessage());
-    }
+          appointment.getStartAt(),
+          doctorName,
+          clinicName,
+          appointment.getPreparationSnapshot()),
+      RabbitMQConfig.EXCHANGE,
+      RabbitMQConfig.APPOINTMENT_CONFIRMED_ROUTING_KEY
+    );
   }
 
   @Transactional(readOnly = true)

@@ -7,6 +7,7 @@ import com.se100.clinic.config.RabbitMQConfig;
 import com.se100.clinic.doctor.DoctorSchedulingService;
 import com.se100.clinic.facility.FacilitySchedulingService;
 import com.se100.clinic.notification.dtos.AppointmentConfirmedMessage;
+import com.se100.clinic.outbox.OutboxService;
 import com.se100.clinic.patient.PatientBookingService;
 import com.se100.clinic.schedule.ScheduleService;
 import com.se100.clinic.shared.error.ConflictException;
@@ -39,6 +40,7 @@ public class AppointmentDepositService {
   private final DoctorSchedulingService doctorSchedulingService;
   private final FacilitySchedulingService facilitySchedulingService;
   private final ScheduleService scheduleService;
+  private final OutboxService outboxService;
 
   /** The latest moment a deposit may be paid; null when the appointment takes none. */
   private static Instant payBefore(Appointment appointment) {
@@ -129,23 +131,17 @@ public class AppointmentDepositService {
     var schedule = scheduleService.getById(appointment.getScheduleId());
     var doctorName = doctorSchedulingService.name(schedule.doctorId());
     var clinicName = facilitySchedulingService.clinicName(schedule.clinicId());
-    try {
-      rabbitTemplate.convertAndSend(
-          RabbitMQConfig.EXCHANGE,
-          RabbitMQConfig.APPOINTMENT_CONFIRMED_ROUTING_KEY,
-          AppointmentConfirmedMessage.of(
-              appointment.getPatientId(),
-              appointment.getCode(),
-              appointment.getStartAt(),
-              doctorName,
-              clinicName,
-              appointment.getPreparationSnapshot()));
-    } catch (AmqpException e) {
-      log.error(
-          "Failed to send appointment confirmed notification for appointment {}: {}",
-          appointment.getCode(),
-          e.getMessage());
-    }
+    outboxService.createOutboxMessage(
+        AppointmentConfirmedMessage.of(
+            appointment.getPatientId(),
+            appointment.getCode(),
+            appointment.getStartAt(),
+            doctorName,
+            clinicName,
+            appointment.getPreparationSnapshot()),
+        RabbitMQConfig.EXCHANGE,
+        RabbitMQConfig.APPOINTMENT_CONFIRMED_ROUTING_KEY
+    );
   }
 
   /**
