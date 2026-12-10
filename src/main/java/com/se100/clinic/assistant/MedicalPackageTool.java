@@ -49,8 +49,11 @@ class MedicalPackageTool implements AssistantTool {
             specialtyId == null ? null : List.of(specialtyId),
             null,
             maxPrice);
+    // Items would cost tokens on every row; the model reads them with get_package.
     return Rows.of(
-        packages.search(request, PageRequest.of(0, MAX_PACKAGES, Sort.by("price", "name", "id"))));
+        packages
+            .search(request, PageRequest.of(0, MAX_PACKAGES, Sort.by("price", "name", "id")))
+            .map(MedicalPackageResponseDto::withoutMedicalItems));
   }
 
   @Tool(name = "get_package", description = "One package with its exam items")
