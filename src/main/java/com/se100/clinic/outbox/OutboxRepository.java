@@ -21,23 +21,33 @@ public interface OutboxRepository extends JpaRepository<OutboxMessage, Long> {
       nativeQuery = true)
   List<OutboxMessage> findOutboxMessageToProcess(@Param("now") Instant now, int limit);
 
+  @Modifying(clearAutomatically = true)
+  @Query(
+      "update OutboxMessage o "
+          + "set o.nextAttemptAt = :nextAttemptAt, o.attemptCount = o.attemptCount + 1 "
+          + "where o.id in :ids")
+  int markNextAttemptAt(
+      @Param("nextAttemptAt") Instant nextAttemptAt, @Param("ids") List<Long> ids);
+
+  /** Moves the next try without counting one: the claim has already counted this try. */
+  @Modifying(clearAutomatically = true)
+  @Query(
+      "update OutboxMessage o "
+          + "set o.nextAttemptAt = :nextAttemptAt "
+          + "where o.id = :id and o.status = OutboxStatus.PENDING")
+  int reschedule(@Param("id") Long id, @Param("nextAttemptAt") Instant nextAttemptAt);
 
   @Modifying(clearAutomatically = true)
-  @Query("update OutboxMessage o " +
-    "set o.nextAttemptAt = :nextAttemptAt, o.attemptCount = o.attemptCount + 1 " +
-    "where o.id in :ids")
-  int markNextAttemptAt(@Param("nextAttemptAt") Instant nextAttemptAt, @Param("ids") List<Long> ids);
+  @Query(
+      "update OutboxMessage o "
+          + "set o.status = OutboxStatus.SENT, o.sentAt = :now "
+          + "where o.id = :id and o.status = OutboxStatus.PENDING")
+  int markSent(@Param("id") Long id, @Param("now") Instant now);
 
   @Modifying(clearAutomatically = true)
-  @Query("update OutboxMessage o " +
-    "set o.status = OutboxStatus.SENT, o.attemptCount = o.attemptCount + 1 " +
-    "where o.id = :id and o.status = OutboxStatus.PENDING")
-  int markSent(@Param("id") Long id);
-
-  @Modifying(clearAutomatically = true)
-  @Query("update OutboxMessage o " +
-    "set o.status = OutboxStatus.FAILED " +
-    "where o.id = :id and o.status = OutboxStatus.PENDING")
-  int markFailed(@Param("id") Long id);
+  @Query(
+      "update OutboxMessage o "
+          + "set o.status = OutboxStatus.FAILED, o.lastError = :errorMessage "
+          + "where o.id = :id and o.status = OutboxStatus.PENDING")
+  int markFailed(@Param("id") Long id, @Param("errorMessage") String errorMessage);
 }
-

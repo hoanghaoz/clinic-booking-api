@@ -24,6 +24,9 @@ app:
   assistant:
     # Off unless a test points a provider at a fake server.
     providers: ""
+  outbox:
+    # Tests run the worker themselves.
+    cron: "-"
   booking:
     # Tests run the job themselves.
     hold-expiry-cron: "-"

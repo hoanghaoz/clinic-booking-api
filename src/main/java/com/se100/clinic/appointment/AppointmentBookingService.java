@@ -47,7 +47,6 @@ import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.amqp.AmqpException;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -363,16 +362,15 @@ public class AppointmentBookingService {
     var doctorName = doctors.name(schedule.doctorId());
     var clinicName = facilities.clinicName(schedule.clinicId());
     outboxService.createOutboxMessage(
-      AppointmentConfirmedMessage.of(
-          appointment.getPatientId(),
-          appointment.getCode(),
-          appointment.getStartAt(),
-          doctorName,
-          clinicName,
-          appointment.getPreparationSnapshot()),
-      RabbitMQConfig.EXCHANGE,
-      RabbitMQConfig.APPOINTMENT_CONFIRMED_ROUTING_KEY
-    );
+        AppointmentConfirmedMessage.of(
+            appointment.getPatientId(),
+            appointment.getCode(),
+            appointment.getStartAt(),
+            doctorName,
+            clinicName,
+            appointment.getPreparationSnapshot()),
+        RabbitMQConfig.EXCHANGE,
+        RabbitMQConfig.APPOINTMENT_CONFIRMED_ROUTING_KEY);
   }
 
   @Transactional(readOnly = true)

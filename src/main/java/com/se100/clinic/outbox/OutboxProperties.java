@@ -14,8 +14,9 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  */
 @ConfigurationProperties("app.outbox")
 record OutboxProperties(
-  @DefaultValue("30s") Duration retryDelay, @DefaultValue("5") int maxRetries,
-  @DefaultValue("true") boolean isEnabled) {
+    @DefaultValue("30s") Duration retryDelay,
+    @DefaultValue("5") int maxRetries,
+    @DefaultValue("true") boolean isEnabled) {
 
   OutboxProperties {
     if (retryDelay == null || !retryDelay.isPositive()) {

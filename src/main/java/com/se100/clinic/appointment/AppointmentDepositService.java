@@ -20,7 +20,6 @@ import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.amqp.AmqpException;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -140,8 +139,7 @@ public class AppointmentDepositService {
             clinicName,
             appointment.getPreparationSnapshot()),
         RabbitMQConfig.EXCHANGE,
-        RabbitMQConfig.APPOINTMENT_CONFIRMED_ROUTING_KEY
-    );
+        RabbitMQConfig.APPOINTMENT_CONFIRMED_ROUTING_KEY);
   }
 
   /**

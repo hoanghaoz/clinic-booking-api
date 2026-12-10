@@ -9,6 +9,7 @@ import com.se100.clinic.appointment.BookingDtos.Ticket;
 import com.se100.clinic.auth.JwtTokenService;
 import com.se100.clinic.config.RabbitMQConfig;
 import com.se100.clinic.notification.dtos.AppointmentConfirmedMessage;
+import com.se100.clinic.outbox.OutboxWorker;
 import com.se100.clinic.schedule.ScheduleDtos.SaveScheduleRequest;
 import com.se100.clinic.schedule.ScheduleDtos.ScheduleResponse;
 import com.se100.clinic.schedule.ScheduleService;
@@ -27,6 +28,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.testcontainers.rabbitmq.RabbitMQContainer;
 import org.testcontainers.utility.DockerImageName;
 
@@ -61,9 +63,12 @@ class AppointmentConfirmedMessageIntegrationTest extends AbstractIntegrationTest
   @Autowired private AppointmentBookingService booking;
   @Autowired private RabbitTemplate rabbitTemplate;
   @Autowired private AmqpAdmin amqpAdmin;
+  @Autowired private OutboxWorker outboxWorker;
 
   @BeforeEach
   void emptyQueue() {
+    // Other tests leave messages in the shared outbox; the relay must not send them here.
+    jdbc.update("update outbox_messages set status = 'SENT' where status = 'PENDING'");
     amqpAdmin.purgeQueue(RabbitMQConfig.APPOINTMENT_CONFIRMED_QUEUE, true);
   }
 
@@ -128,7 +133,13 @@ class AppointmentConfirmedMessageIntegrationTest extends AbstractIntegrationTest
     assertThat(noMessage()).isTrue();
   }
 
+  /** Confirmations go through the outbox, so nothing reaches the queue until the relay runs. */
+  private void relayOutbox() {
+    ReflectionTestUtils.invokeMethod(outboxWorker, "processOutboxMessages");
+  }
+
   private AppointmentConfirmedMessage nextMessage() {
+    relayOutbox();
     AppointmentConfirmedMessage message =
         rabbitTemplate.receiveAndConvert(
             RabbitMQConfig.APPOINTMENT_CONFIRMED_QUEUE,
@@ -139,6 +150,7 @@ class AppointmentConfirmedMessageIntegrationTest extends AbstractIntegrationTest
   }
 
   private boolean noMessage() {
+    relayOutbox();
     return rabbitTemplate.receive(RabbitMQConfig.APPOINTMENT_CONFIRMED_QUEUE, 1_000) == null;
   }
 
