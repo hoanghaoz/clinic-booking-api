@@ -16,10 +16,13 @@ services:
     volumes:
       - clinic_postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-clinic} -d ${DB_NAME:-clinic_booking}"]
+      test: [ "CMD-SHELL", "pg_isready -U ${DB_USERNAME:-clinic} -d ${DB_NAME:-clinic_booking}" ]
       interval: 5s
       timeout: 5s
       retries: 10
+
+    networks:
+      - clinic-backend
 
   clinic-api:
     mem_limit: 768m
@@ -46,6 +49,8 @@ services:
         condition: service_healthy
       message-queue:
         condition: service_healthy
+    networks:
+      - clinic-backend
 
   mailpit:
     image: axllent/mailpit:v1.31.3
@@ -64,11 +69,18 @@ services:
     volumes:
       - clinic_rabbitmq_data:/var/lib/rabbitmq
     healthcheck:
-      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      test: [ "CMD", "rabbitmq-diagnostics", "-q", "ping" ]
       interval: 10s
       timeout: 5s
       retries: 10
 
+    networks:
+      - clinic-backend
+
 volumes:
   clinic_postgres_data:
   clinic_rabbitmq_data:
+
+networks:
+  clinic-backend:
+    driver: bridge

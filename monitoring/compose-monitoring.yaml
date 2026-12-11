@@ -1,0 +1,58 @@
+services:
+  prometheus:
+    image: prom/prometheus:v2.41.0
+    container_name: clinic-prometheus
+    restart: unless-stopped
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml
+      - prometheus_data:/prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--web.console.libraries=/usr/share/prometheus/console_libraries'
+      - '--web.console.templates=/usr/share/prometheus/consoles'
+    ports:
+      - '127.0.0.1:${PROMETHEUS_PORT:-9090}:9090'
+
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:9090/-/ready"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - clinic-monitoring
+      - clinic-backend
+
+  grafana:
+    image: grafana/grafana:10.1.1
+    container_name: clinic-grafana
+    restart: unless-stopped
+    environment:
+      - 'GF_SECURITY_ADMIN_USER=${GRAFANA_ADMIN_USER:-admin}'
+      - 'GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:-admin}'
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning
+    ports:
+      - '127.0.0.1:${GRAFANA_PORT:-3000}:3000'
+
+    networks:
+      - clinic-monitoring
+
+    depends_on:
+      prometheus:
+        condition: service_started
+
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000/api/health", "||", "exit", "99"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  prometheus_data:
+  grafana_data:
+
+networks:
+  clinic-monitoring:
+    driver: bridge
