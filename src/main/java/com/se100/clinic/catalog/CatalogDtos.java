@@ -1,5 +1,6 @@
 package com.se100.clinic.catalog;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.se100.clinic.catalog.enums.MedicalItemType;
 import com.se100.clinic.catalog.enums.PackageClass;
 import com.se100.clinic.catalog.enums.PackageStatus;
@@ -9,6 +10,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
 
@@ -138,10 +140,35 @@ public final class CatalogDtos {
       PackageClass packageClass,
       Integer consultationMinutes,
       Instant effectiveFrom,
-      @Schema(description = "Chuyên khoa nhận đặt lịch cho gói, tăng dần")
-          List<Long> specialtyIds) {
+      @Schema(description = "Chuyên khoa nhận đặt lịch cho gói, tăng dần") List<Long> specialtyIds,
+      @Schema(description = "Hạng mục của phiên bản hiện hành, theo thứ tự position")
+          @JsonInclude(JsonInclude.Include.NON_NULL)
+          List<MedicalPackageItemResponseDto> medicalItems) {
+    /** For callers that do not need the items; the field is then left out of the JSON. */
+    public MedicalPackageResponseDto withoutMedicalItems() {
+      return new MedicalPackageResponseDto(
+          publicId,
+          code,
+          name,
+          description,
+          gender,
+          minAge,
+          maxAge,
+          instruction,
+          status,
+          price,
+          packageClass,
+          consultationMinutes,
+          effectiveFrom,
+          specialtyIds,
+          null);
+    }
+
     static MedicalPackageResponseDto from(
-        MedicalPackage medicalPackage, PackageVersion packageVersion, List<Long> specialtyIds) {
+        MedicalPackage medicalPackage,
+        PackageVersion packageVersion,
+        List<Long> specialtyIds,
+        List<PackageVersionItem> versionItems) {
       return new MedicalPackageResponseDto(
           medicalPackage.getPublicId(),
           medicalPackage.getCode(),
@@ -156,7 +183,11 @@ public final class CatalogDtos {
           packageVersion.getPackageClass(),
           packageVersion.getConsultationMinutes(),
           packageVersion.getEffectiveFrom(),
-          specialtyIds);
+          specialtyIds,
+          versionItems.stream()
+              .sorted(Comparator.comparing(PackageVersionItem::getPosition))
+              .map(MedicalPackageItemResponseDto::from)
+              .toList());
     }
   }
 
