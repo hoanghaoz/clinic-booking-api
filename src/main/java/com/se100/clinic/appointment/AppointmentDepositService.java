@@ -3,7 +3,13 @@ package com.se100.clinic.appointment;
 import com.se100.clinic.appointment.enums.AppointmentAction;
 import com.se100.clinic.appointment.enums.AppointmentActor;
 import com.se100.clinic.appointment.enums.AppointmentStatus;
+import com.se100.clinic.config.RabbitMQConfig;
+import com.se100.clinic.doctor.DoctorSchedulingService;
+import com.se100.clinic.facility.FacilitySchedulingService;
+import com.se100.clinic.notification.dtos.AppointmentConfirmedMessage;
+import com.se100.clinic.outbox.OutboxService;
 import com.se100.clinic.patient.PatientBookingService;
+import com.se100.clinic.schedule.ScheduleService;
 import com.se100.clinic.shared.error.ConflictException;
 import com.se100.clinic.shared.error.NotFoundException;
 import jakarta.persistence.EntityManager;
@@ -13,12 +19,15 @@ import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /** What the payment module may ask about an appointment's deposit. */
 @Service
+@Slf4j
 @RequiredArgsConstructor
 public class AppointmentDepositService {
   private final AppointmentRepository appointments;
@@ -26,6 +35,24 @@ public class AppointmentDepositService {
   private final EntityManager entityManager;
   private final BookingProperties properties;
   private final Clock clock;
+  private final RabbitTemplate rabbitTemplate;
+  private final DoctorSchedulingService doctorSchedulingService;
+  private final FacilitySchedulingService facilitySchedulingService;
+  private final ScheduleService scheduleService;
+  private final OutboxService outboxService;
+
+  /** The latest moment a deposit may be paid; null when the appointment takes none. */
+  private static Instant payBefore(Appointment appointment) {
+    Instant holdExpiresAt = appointment.getHoldExpiresAt();
+    Instant startAt = appointment.getStartAt();
+    return switch (appointment.getStatus()) {
+      // Rescheduling keeps the hold deadline, which can then fall after the new start.
+      case HELD ->
+          holdExpiresAt == null || holdExpiresAt.isBefore(startAt) ? holdExpiresAt : startAt;
+      case CONFIRMED -> startAt;
+      default -> null;
+    };
+  }
 
   /** True when online bookings are asked to pay a deposit. */
   public boolean depositsEnabled() {
@@ -100,6 +127,19 @@ public class AppointmentDepositService {
     history.setNewStartAt(appointment.getStartAt());
     history.setNewEndAt(appointment.getEndAt());
     entityManager.persist(history);
+    var schedule = scheduleService.getById(appointment.getScheduleId());
+    var doctorName = doctorSchedulingService.name(schedule.doctorId());
+    var clinicName = facilitySchedulingService.clinicName(schedule.clinicId());
+    outboxService.createOutboxMessage(
+        AppointmentConfirmedMessage.of(
+            appointment.getPatientId(),
+            appointment.getCode(),
+            appointment.getStartAt(),
+            doctorName,
+            clinicName,
+            appointment.getPreparationSnapshot()),
+        RabbitMQConfig.EXCHANGE,
+        RabbitMQConfig.APPOINTMENT_CONFIRMED_ROUTING_KEY);
   }
 
   /**
@@ -115,19 +155,6 @@ public class AppointmentDepositService {
             appointment.getEndAt(),
             now,
             appointment.getId());
-  }
-
-  /** The latest moment a deposit may be paid; null when the appointment takes none. */
-  private static Instant payBefore(Appointment appointment) {
-    Instant holdExpiresAt = appointment.getHoldExpiresAt();
-    Instant startAt = appointment.getStartAt();
-    return switch (appointment.getStatus()) {
-      // Rescheduling keeps the hold deadline, which can then fall after the new start.
-      case HELD ->
-          holdExpiresAt == null || holdExpiresAt.isBefore(startAt) ? holdExpiresAt : startAt;
-      case CONFIRMED -> startAt;
-      default -> null;
-    };
   }
 
   /** The public id of an appointment, empty when it is not this patient's. */
