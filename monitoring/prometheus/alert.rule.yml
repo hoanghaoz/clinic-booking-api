@@ -1,25 +1,61 @@
+# Alert rules for the clinic API. The metrics come from /actuator/prometheus.
+groups:
+  - name: clinic-api
+    rules:
+      - alert: ClinicApiDown
+        expr: up{job="clinic-api"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "API không phản hồi"
+          description: "Prometheus không lấy được metric từ {{ $labels.instance }} hơn 1 phút."
 
+      - alert: HighErrorRate
+        expr: |
+          sum by (instance) (rate(http_server_requests_seconds_count{job="clinic-api", status=~"5.."}[5m]))
+            /
+          sum by (instance) (rate(http_server_requests_seconds_count{job="clinic-api"}[5m]))
+            > 0.05
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Tỉ lệ lỗi 5xx cao"
+          description: "{{ $value | humanizePercentage }} request bị lỗi 5xx trong 5 phút gần nhất."
 
+      # The assistant endpoint waits for a language model, so it is left out.
+      - alert: SlowResponses
+        expr: |
+          sum by (instance) (rate(http_server_requests_seconds_sum{job="clinic-api", uri!~".*(actuator|assistant).*"}[5m]))
+            /
+          sum by (instance) (rate(http_server_requests_seconds_count{job="clinic-api", uri!~".*(actuator|assistant).*"}[5m]))
+            > 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "API phản hồi chậm"
+          description: "Thời gian phản hồi trung bình là {{ $value | humanizeDuration }}."
 
+      - alert: HighHeapUsage
+        expr: |
+          sum by (instance) (jvm_memory_used_bytes{job="clinic-api", area="heap"})
+            /
+          sum by (instance) (jvm_memory_max_bytes{job="clinic-api", area="heap"})
+            > 0.9
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Heap JVM gần đầy"
+          description: "Đang dùng {{ $value | humanizePercentage }} heap."
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+      - alert: DbConnectionPoolExhausted
+        expr: hikaricp_connections_pending{job="clinic-api"} > 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Hết kết nối database"
+          description: "{{ $value }} request đang chờ kết nối từ pool."

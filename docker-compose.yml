@@ -57,6 +57,8 @@ services:
     ports:
       - "${MAIL_PORT:-1025}:1025" # SMTP — app gửi email vào đây
       - "8025:8025" # Web UI + REST API để xem email đã "gửi": http://localhost:8025
+    networks:
+      - clinic-backend
 
   message-queue:
     image: rabbitmq:4.4.0-management-alpine
@@ -83,4 +85,6 @@ volumes:
 
 networks:
   clinic-backend:
+    # Fixed name: monitoring/compose-monitoring.yaml joins this network.
+    name: clinic-backend
     driver: bridge

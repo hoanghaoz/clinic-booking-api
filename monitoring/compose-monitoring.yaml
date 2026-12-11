@@ -6,6 +6,7 @@ services:
     volumes:
       - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml
       - prometheus_data:/prometheus
+      - ./prometheus/alert.rule.yml:/etc/prometheus/alert.rule.yml
     command:
       - '--config.file=/etc/prometheus/prometheus.yml'
       - '--storage.tsdb.path=/prometheus'
@@ -15,7 +16,7 @@ services:
       - '127.0.0.1:${PROMETHEUS_PORT:-9090}:9090'
 
     healthcheck:
-      test: ["CMD", "wget", "--spider", "-q", "http://localhost:9090/-/ready"]
+      test: [ "CMD", "wget", "--spider", "-q", "http://localhost:9090/-/ready" ]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -32,7 +33,7 @@ services:
       - 'GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:-admin}'
     volumes:
       - grafana_data:/var/lib/grafana
-      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning
+      - ./grafana/provisioning:/etc/grafana/provisioning
     ports:
       - '127.0.0.1:${GRAFANA_PORT:-3000}:3000'
 
@@ -44,7 +45,7 @@ services:
         condition: service_started
 
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:3000/api/health", "||", "exit", "99"]
+      test: [ "CMD", "curl", "-f", "http://localhost:3000/api/health" ]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -56,3 +57,6 @@ volumes:
 networks:
   clinic-monitoring:
     driver: bridge
+  # external network backend so that prometheus can reach clinic-api
+  clinic-backend:
+    external: true

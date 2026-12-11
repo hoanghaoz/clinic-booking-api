@@ -71,7 +71,7 @@ nhánh) — xem mô tả nghiệp vụ đầy đủ ở [`docs/de-tai.md`](docs/
    hoặc `npx lefthook install` (xem [Git hooks (Lefthook)](#git-hooks-lefthook)).
 
 5. **Kiểm tra:**
-   - Health check: http://localhost:8080/actuator/health → JSON có `"status":"UP"`
+   - Health check: http://localhost:9091/actuator/health → JSON có `"status":"UP"`
    - Swagger UI: http://localhost:8080/swagger-ui.html
    - OpenAPI spec (JSON): http://localhost:8080/v3/api-docs
    - Thử API mẫu: `curl "http://localhost:8080/api/v1/specialties?page=1&size=10&sort=-createdAt"`

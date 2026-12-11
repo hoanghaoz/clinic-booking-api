@@ -153,11 +153,13 @@ management:
   endpoints:
     web:
       exposure:
-        # Chỉ mở health + info — xem docs/setup/DECISIONS.md và README mục Bảo mật.
-        include: health,info
+        # Served on the management port only, which Docker does not publish.
+        include: health,info,prometheus
   endpoint:
     health:
       show-details: never
+  server:
+    port: ${MANAGEMENT_PORT:9091}
 
 springdoc:
   api-docs:
