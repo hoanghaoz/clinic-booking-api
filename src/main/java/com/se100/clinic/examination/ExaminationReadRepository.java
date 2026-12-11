@@ -7,6 +7,8 @@ import com.se100.clinic.examination.ExaminationDtos.PreviousResult;
 import com.se100.clinic.examination.ExaminationDtos.PreviousVisit;
 import com.se100.clinic.examination.ExaminationDtos.QueueItem;
 import com.se100.clinic.examination.ExaminationDtos.ScheduleSummary;
+import com.se100.clinic.examination.PatientVisitDtos.MyVisit;
+import com.se100.clinic.examination.enums.MedicalDocumentStatus;
 import com.se100.clinic.examination.enums.MedicalOrderSource;
 import com.se100.clinic.examination.enums.MedicalOrderStatus;
 import com.se100.clinic.examination.enums.MedicalResultStatus;
@@ -15,11 +17,13 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -120,6 +124,49 @@ class ExaminationReadRepository {
             appointmentId)
         .stream()
         .findFirst();
+  }
+
+  /** The visits as their patient sees them, keyed by visit id. */
+  Map<Long, MyVisit> myVisits(List<Long> visitIds) {
+    if (visitIds.isEmpty()) {
+      return Map.of();
+    }
+    String placeholders = String.join(",", Collections.nCopies(visitIds.size(), "?"));
+    return jdbc
+        .query(
+            """
+            select v.id, v.public_id, v.code, v.status, v.received_at, v.summary_status,
+                   d.name as doctor_name, c.name as clinic_name,
+                   pv.name as package_name, ms.name as service_name
+            from medical_visits v
+            join appointments a on a.id = v.appointment_id
+            join doctor_schedules ds on ds.id = a.schedule_id
+            join doctors d on d.id = coalesce(v.primary_doctor_id, ds.doctor_id)
+            join rooms r on r.id = ds.room_id
+            join clinics c on c.id = r.clinic_id
+            left join package_versions pv on pv.id = a.package_version_id
+            left join medical_services ms on ms.id = a.service_id
+            where v.id in (%s)
+            """
+                .formatted(placeholders),
+            (rs, rowNum) ->
+                Map.entry(
+                    rs.getLong("id"),
+                    new MyVisit(
+                        rs.getObject("public_id", UUID.class),
+                        rs.getString("code"),
+                        MedicalVisitStatus.valueOf(rs.getString("status")),
+                        instant(rs.getTimestamp("received_at")),
+                        rs.getString("doctor_name"),
+                        rs.getString("clinic_name"),
+                        rs.getString("package_name"),
+                        rs.getString("service_name"),
+                        MedicalDocumentStatus.ISSUED
+                            .name()
+                            .equals(rs.getString("summary_status")))),
+            visitIds.toArray())
+        .stream()
+        .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
   }
 
   Optional<VisitContext> context(Long visitId) {
