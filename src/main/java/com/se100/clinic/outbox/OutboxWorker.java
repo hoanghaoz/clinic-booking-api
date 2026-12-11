@@ -32,13 +32,23 @@ public class OutboxWorker {
   @Scheduled(cron = "${app.outbox.cron:0 * * * * *}")
   void processOutboxMessages() {
     if (!outboxProperties.isEnabled()) return;
-    var batch = claimBatch();
+    List<OutboxMessage> batch;
+    int delivered;
+    // Keeps going while there is a backlog. A batch with nothing delivered means the broker is
+    // probably down, so the rest waits for the next run instead of using up its retries.
+    do {
+      batch = claimBatch();
+      delivered = relay(batch);
+    } while (batch.size() == BATCH_SIZE && delivered > 0);
+  }
+
+  /** Publishes a claimed batch and returns how many of its messages the broker accepted. */
+  private int relay(List<OutboxMessage> batch) {
+    int delivered = 0;
     Map<OutboxMessage, CorrelationData> sent = new LinkedHashMap<>();
     for (OutboxMessage message : batch) {
       try {
         CorrelationData correlation = new CorrelationData(String.valueOf(message.getId()));
-        // The payload is already JSON text, so it goes out as it is: convertAndSend would encode
-        // it a second time, as a JSON string.
         MessageProperties properties = new MessageProperties();
         properties.setContentType(MessageProperties.CONTENT_TYPE_JSON);
         properties.setContentEncoding(StandardCharsets.UTF_8.name());
@@ -65,6 +75,7 @@ public class OutboxWorker {
         CorrelationData.Confirm confirm = correlation.getFuture().get(5, TimeUnit.SECONDS);
         if (confirm.ack() && correlation.getReturned() == null) {
           transactionTemplate.executeWithoutResult(_ -> markSent(message));
+          delivered++;
         } else {
           String reason = correlation.getReturned() != null ? "Returned" : "Nack";
           transactionTemplate.executeWithoutResult(_ -> scheduleRetry(message, reason));
@@ -78,6 +89,7 @@ public class OutboxWorker {
             _ -> scheduleRetry(message, e.getClass().getSimpleName()));
       }
     }
+    return delivered;
   }
 
   private List<OutboxMessage> claimBatch() {

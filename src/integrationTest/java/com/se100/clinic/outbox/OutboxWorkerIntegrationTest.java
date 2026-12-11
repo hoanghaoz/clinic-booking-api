@@ -4,8 +4,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.se100.clinic.AbstractIntegrationTest;
 import com.se100.clinic.config.RabbitMQConfig;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.IntStream;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
@@ -36,6 +39,30 @@ class OutboxWorkerIntegrationTest extends AbstractIntegrationTest {
   @Autowired private JdbcTemplate jdbc;
   @Autowired private TransactionTemplate transaction;
 
+  @BeforeEach
+  void clearOutbox() {
+    jdbc.update("update outbox_messages set status = 'SENT' where status = 'PENDING'");
+  }
+
+  @Test
+  void oneRun_shouldSendTheWholeBacklog_whenItIsLargerThanOneBatch() {
+    List<Long> ids = enqueueMany(120, RabbitMQConfig.APPOINTMENT_CONFIRMED_ROUTING_KEY);
+
+    worker.processOutboxMessages();
+
+    assertThat(ids).allSatisfy(id -> assertThat(row(id)).containsEntry("status", "SENT"));
+  }
+
+  @Test
+  void oneRun_shouldStopAfterOneBatch_whenNothingGetsThrough() {
+    List<Long> ids = enqueueMany(120, UNROUTABLE_KEY);
+
+    worker.processOutboxMessages();
+
+    assertThat(ids).filteredOn(id -> row(id).get("attempt_count").equals(1)).hasSize(50);
+    assertThat(ids).filteredOn(id -> row(id).get("attempt_count").equals(0)).hasSize(70);
+  }
+
   @Test
   void deliveredMessage_shouldBeSent_countingOneAttempt() {
     long id = enqueue(RabbitMQConfig.APPOINTMENT_CONFIRMED_ROUTING_KEY);
@@ -63,6 +90,10 @@ class OutboxWorkerIntegrationTest extends AbstractIntegrationTest {
         .containsEntry("status", "FAILED")
         .containsEntry("last_error", "Returned")
         .containsEntry("attempt_count", properties.maxRetries() + 1);
+  }
+
+  private List<Long> enqueueMany(int count, String routingKey) {
+    return IntStream.range(0, count).mapToObj(_ -> enqueue(routingKey)).toList();
   }
 
   private long enqueue(String routingKey) {
