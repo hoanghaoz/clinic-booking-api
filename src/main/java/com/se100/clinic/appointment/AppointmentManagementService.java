@@ -21,6 +21,8 @@ import com.se100.clinic.shared.error.BusinessException;
 import com.se100.clinic.shared.error.CommonErrorCode;
 import com.se100.clinic.shared.error.ConflictException;
 import com.se100.clinic.shared.error.NotFoundException;
+import com.se100.clinic.violation.PatientViolationService;
+import com.se100.clinic.violation.PatientViolationService.NoShow;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import java.time.Duration;
@@ -51,6 +53,7 @@ class AppointmentManagementService {
   private final EntityManager em;
   private final ApplicationEventPublisher events;
   private final ZoneId timezone;
+  private final PatientViolationService violations;
 
   AppointmentManagementService(
       AppointmentManagementQueries queries,
@@ -63,6 +66,7 @@ class AppointmentManagementService {
       ScheduleAvailabilityService availability,
       EntityManager em,
       ApplicationEventPublisher events,
+      PatientViolationService violations,
       @Value("${app.timezone}") String timezone) {
     this.queries = queries;
     this.appointments = appointments;
@@ -74,6 +78,7 @@ class AppointmentManagementService {
     this.availability = availability;
     this.em = em;
     this.events = events;
+    this.violations = violations;
     this.timezone = ZoneId.of(timezone);
   }
 
@@ -239,6 +244,34 @@ class AppointmentManagementService {
       events.publishEvent(
           new AppointmentCancelled(current.getId(), history.getId(), byClinic, refundPercent));
     }
+  }
+
+  @Transactional
+  NoShow markNoShow(Long user, UUID id) {
+    Long employee = staffId(user);
+    Appointment current = appointment(id);
+    requireClinic(employee, queries.clinicOfSchedule(current.getScheduleId()));
+    patients
+        .lockForPatient(current.getPatientId())
+        .orElseThrow(AppointmentManagementService::notFound);
+    em.refresh(current, LockModeType.PESSIMISTIC_WRITE);
+    requireClinic(employee, queries.clinicOfSchedule(current.getScheduleId()));
+    Instant now = Instant.now();
+    if (current.getStatus() != AppointmentStatus.CONFIRMED || now.isBefore(current.getEndAt())) {
+      throw new ConflictException(
+          ReservationErrorCode.APPOINTMENT_NOT_BOOKABLE,
+          "Chỉ đánh dấu vắng hẹn khi lịch đã xác nhận và đã hết giờ khám");
+    }
+    AppointmentHistory history = before(current, employee, "Bệnh nhân vắng hẹn");
+    history.setAction(AppointmentAction.NO_SHOW);
+    history.setNewStatus(AppointmentStatus.NO_SHOW);
+    history.setNewScheduleId(current.getScheduleId());
+    history.setNewStartAt(current.getStartAt());
+    history.setNewEndAt(current.getEndAt());
+    current.setStatus(AppointmentStatus.NO_SHOW);
+    em.persist(history);
+    return violations.recordNoShow(
+        current.getPatientId(), current.getId(), employee, current.getEndAt(), now);
   }
 
   private Detail fresh(UUID id, Long employee) {

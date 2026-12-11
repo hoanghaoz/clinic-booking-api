@@ -441,7 +441,10 @@ public class AppointmentBookingService {
             until -> {
               throw new BusinessException(
                   BookingErrorCode.ONLINE_BOOKING_RESTRICTED,
-                  "Quyền đặt lịch trực tuyến bị khóa đến " + until);
+                  "Quyền đặt lịch trực tuyến bị khóa đến "
+                      + java.time.format.DateTimeFormatter.ofPattern("HH:mm dd/MM/yyyy")
+                          .withZone(clock.getZone())
+                          .format(until));
             });
   }
 

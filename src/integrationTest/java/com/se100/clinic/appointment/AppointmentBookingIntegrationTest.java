@@ -215,6 +215,78 @@ class AppointmentBookingIntegrationTest extends AbstractIntegrationTest {
   }
 
   @Test
+  void fourthNoShowRestrictsOnlineBookingAndRetryDoesNotCountAgain() {
+    var fixture = ScheduleTestData.create(jdbc);
+    String patient = token("PATIENT", fixture.patientId());
+    String username = "desk_" + UUID.randomUUID();
+    long user = ScheduleTestData.user(jdbc, username, "test-password", "MEDICAL_STAFF");
+    long staff =
+        jdbc.queryForObject(
+            "insert into staffs (public_id, user_id, name, status) values (?, ?, 'Desk', 'WORKING') returning id",
+            Long.class,
+            UUID.randomUUID(),
+            user);
+    String desk =
+        jwt.issue(
+                jdbc.queryForObject(
+                    "select public_id::text from users where id = ?", String.class, user))
+            .accessToken();
+    var schedule = morning(fixture, fixture.workDate(), 12, 8);
+    long scheduleId =
+        jdbc.queryForObject(
+            "select id from doctor_schedules where public_id = ?", Long.class, schedule.publicId());
+    var body = serviceBooking(schedule, insertService(20), schedule.startAt());
+    long future =
+        fixture.appointment(scheduleId, schedule.startAt().plusSeconds(3600), 20, "CONFIRMED");
+    jdbc.update(
+        "insert into clinic_staffs (clinic_id, staff_id) values (?, ?)", fixture.clinicId(), staff);
+    assertError(
+        request(HttpMethod.POST, noShowPath(future), desk, null), 409, "APPOINTMENT_NOT_BOOKABLE");
+    long old =
+        fixture.appointment(scheduleId, Instant.now().minusSeconds(200L * 86400), 20, "CONFIRMED");
+    var oldMarked = request(HttpMethod.POST, noShowPath(old), desk, null);
+    assertThat(oldMarked.getStatusCode().value()).isEqualTo(200);
+    assertThat(data(oldMarked).get("occurrences")).isEqualTo(0);
+    for (int occurrence = 1; occurrence <= 4; occurrence++) {
+      long appointment =
+          fixture.appointment(
+              scheduleId, Instant.now().minusSeconds(3600L * occurrence), 20, "CONFIRMED");
+      String path = noShowPath(appointment);
+      assertThat(request(HttpMethod.POST, path, patient, null).getStatusCode().value())
+          .isEqualTo(403);
+      var marked = request(HttpMethod.POST, path, desk, null);
+      assertThat(marked.getStatusCode().value()).isEqualTo(200);
+      assertThat(data(marked).get("occurrences")).isEqualTo(occurrence);
+      if (occurrence < 4) {
+        assertThat(data(marked).get("restrictedUntil")).isNull();
+      } else {
+        assertThat(data(marked).get("restrictedUntil")).isNotNull();
+      }
+      assertError(request(HttpMethod.POST, path, desk, null), 409, "APPOINTMENT_NOT_BOOKABLE");
+    }
+    assertThat(
+            jdbc.queryForObject(
+                "select count(*) from notifications where patient_id = ? and type = 'BOOKING_RESTRICTED'",
+                Integer.class,
+                fixture.patientId()))
+        .isEqualTo(1);
+    assertError(request(HttpMethod.POST, BASE, patient, body), 403, "ONLINE_BOOKING_RESTRICTED");
+    jdbc.update(
+        "update patient_violations set booking_restricted_from = now() - interval '3 months', booking_restricted_until = now() - interval '1 hour' where patient_id = ? and booking_restricted_until is not null",
+        fixture.patientId());
+    assertThat(request(HttpMethod.POST, BASE, patient, body).getStatusCode().value())
+        .isEqualTo(201);
+  }
+
+  private String noShowPath(long appointmentId) {
+    return BASE
+        + "/manage/"
+        + jdbc.queryForObject(
+            "select public_id from appointments where id = ?", UUID.class, appointmentId)
+        + "/no-show";
+  }
+
+  @Test
   void activeBookingRestrictionBlocksOnlineCreationUntilRevoked() {
     var data = ScheduleTestData.create(jdbc);
     var schedule = morning(data, data.workDate(), 12, 8);

@@ -235,6 +235,34 @@ class ClinicalIntegrationTest extends AbstractIntegrationTest {
   // ---- EXAM-04: chỉ định thêm ---------------------------------------------------------------
 
   @Test
+  void deferPreservesTheOrderAndRecordsPreparationViolationOnce() {
+    var f = new Fixture();
+    String visit = f.openVisit();
+    String order = order(f, visit, item("Xét nghiệm cần chuẩn bị", "250000", true));
+    String path = ORDERS + "/" + order + "/defer";
+    assertThat(status(call(HttpMethod.POST, path, f.doctorToken, Map.of("reason", " "))))
+        .isEqualTo(400);
+    String reason = "Bệnh nhân chưa nhịn ăn";
+    var deferred = call(HttpMethod.POST, path, f.doctorToken, Map.of("reason", reason));
+    assertThat(status(deferred)).isEqualTo(200);
+    assertThat(data(deferred))
+        .containsEntry("status", "DEFERRED")
+        .containsEntry("deferredReason", reason);
+    assertThat(data(call(HttpMethod.POST, path, f.doctorToken, Map.of("reason", "Lý do mới"))))
+        .containsEntry("deferredReason", reason);
+    assertThat(
+            jdbc.queryForObject(
+                """
+        select count(*) from patient_violations v join medical_orders mo on mo.id = v.medical_order_id
+        where mo.public_id = ? and v.type = 'PREPARATION_NOT_FOLLOWED' and v.description = ?
+        """,
+                Integer.class,
+                UUID.fromString(order),
+                reason))
+        .isEqualTo(1);
+  }
+
+  @Test
   void addOrder_shouldCreateTheOrderAndPutTheFeeOnAnInvoice() {
     var f = new Fixture();
     String visit = f.openVisit();

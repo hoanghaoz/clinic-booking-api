@@ -16,6 +16,8 @@ import com.se100.clinic.shared.PageParams;
 import com.se100.clinic.shared.api.ApiResult;
 import com.se100.clinic.shared.error.BusinessException;
 import com.se100.clinic.shared.error.CommonErrorCode;
+import com.se100.clinic.violation.PatientViolationService.NoShow;
+import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -130,6 +132,13 @@ class AppointmentManagementController {
     Long user = userId(jwt);
     service.change(user, true, id, request);
     return ApiResult.of(service.detail(user, true, id));
+  }
+
+  @PostMapping("/manage/{id}/no-show")
+  @PreAuthorize("hasRole('MEDICAL_STAFF')")
+  @Operation(summary = "Ghi nhận vắng hẹn sau giờ kết thúc lịch đã xác nhận")
+  ApiResult<NoShow> markNoShow(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
+    return ApiResult.of(service.markNoShow(userId(jwt), id));
   }
 
   @GetMapping("/manage/availability")
