@@ -1,5 +1,7 @@
 package com.se100.clinic.payment;
 
+import com.se100.clinic.metric.Metrics;
+import com.se100.clinic.metric.MetricsJob;
 import com.se100.clinic.payment.RefundQueryService.DueRefund;
 import java.time.Clock;
 import java.time.Instant;
@@ -26,6 +28,7 @@ class RefundQueryJob {
   private final RefundQueryService queries;
   private final VnpayClient client;
   private final Clock clock;
+  private final Metrics metrics;
 
   /** One refund at a time, so a run that stops early has used up no other refund's query. */
   @Scheduled(cron = "${app.payment.vnpay.refund-query-cron:15 * * * * *}")
@@ -42,6 +45,7 @@ class RefundQueryJob {
       try {
         queries.apply(due, client.query(due.reference(), due.createDate()));
       } catch (VnpayUnavailableException error) {
+        metrics.jobFailed(MetricsJob.REFUND_QUERY);
         log.warn(
             "VNPAY did not answer the query of the refund of payment {}, the run stops: {}",
             due.reference(),
@@ -50,6 +54,7 @@ class RefundQueryJob {
         // The others would most likely wait out the same timeout.
         return;
       } catch (RuntimeException error) {
+        metrics.jobFailed(MetricsJob.REFUND_QUERY);
         log.error("Could not check the refund of payment {}", due.reference(), error);
         queries.unresolved(due);
       }

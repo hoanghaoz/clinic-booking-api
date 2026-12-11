@@ -1,5 +1,7 @@
 package com.se100.clinic.payment;
 
+import com.se100.clinic.metric.Metrics;
+import com.se100.clinic.metric.MetricsJob;
 import com.se100.clinic.payment.RefundSendService.RefundCall;
 import java.time.Clock;
 import java.time.Instant;
@@ -23,6 +25,7 @@ class RefundJob {
   private final RefundSendService sends;
   private final VnpayClient client;
   private final Clock clock;
+  private final Metrics metrics;
 
   /**
    * Each refund is claimed and committed before it is sent, outside any transaction, so another run
@@ -43,6 +46,7 @@ class RefundJob {
       try {
         sends.answered(call, client.refund(call.request()));
       } catch (VnpayUnavailableException error) {
+        metrics.jobFailed(MetricsJob.REFUND_SEND);
         if (error.neverReached()) {
           log.warn("No connection to VNPAY for the refund of payment {}", reference);
           sends.release(call, clock.instant());
@@ -55,10 +59,12 @@ class RefundJob {
         // The others would most likely fail in the same way.
         return;
       } catch (VnpayAnswerException error) {
+        metrics.jobFailed(MetricsJob.REFUND_SEND);
         log.error(
             "The refund of payment {} got an unreadable answer: {}", reference, error.getMessage());
         sends.keepClaim(call, error.getMessage());
       } catch (RuntimeException error) {
+        metrics.jobFailed(MetricsJob.REFUND_SEND);
         log.error("The refund of payment {} failed; it is not sent again", reference, error);
         sends.keepClaim(call, "Error before the answer was read");
       }

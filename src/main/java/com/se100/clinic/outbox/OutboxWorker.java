@@ -1,5 +1,7 @@
 package com.se100.clinic.outbox;
 
+import com.se100.clinic.metric.Metrics;
+import com.se100.clinic.metric.MetricsJob;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
@@ -28,6 +30,7 @@ public class OutboxWorker {
   private final Clock clock;
   private final OutboxProperties outboxProperties;
   private final TransactionTemplate transactionTemplate;
+  private final Metrics metrics;
 
   @Scheduled(cron = "${app.outbox.cron:0 * * * * *}")
   void processOutboxMessages() {
@@ -122,6 +125,7 @@ public class OutboxWorker {
   }
 
   private void scheduleRetry(OutboxMessage message, String error) {
+    metrics.jobFailed(MetricsJob.OUTBOX_WORKER);
     var attempts = message.getAttemptCount();
     if (attempts + 1 > outboxProperties.maxRetries()) {
       var updated = outboxRepository.markFailed(message.getId(), error);

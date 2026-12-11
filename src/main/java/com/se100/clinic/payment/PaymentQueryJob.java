@@ -1,5 +1,7 @@
 package com.se100.clinic.payment;
 
+import com.se100.clinic.metric.Metrics;
+import com.se100.clinic.metric.MetricsJob;
 import com.se100.clinic.payment.VnpayQueryService.DuePayment;
 import java.time.Clock;
 import java.time.Instant;
@@ -23,6 +25,7 @@ class PaymentQueryJob {
   private final VnpayQueryService queries;
   private final VnpayClient client;
   private final Clock clock;
+  private final Metrics metrics;
 
   /** One payment at a time, so a run that stops early has used up no other payment's query. */
   @Scheduled(cron = "${app.payment.vnpay.query-cron:30 * * * * *}")
@@ -39,6 +42,7 @@ class PaymentQueryJob {
       try {
         queries.apply(due, client.query(due.reference(), due.createDate()));
       } catch (VnpayUnavailableException error) {
+        metrics.jobFailed(MetricsJob.PAYMENT_QUERY);
         // The others would most likely wait out the same timeout.
         log.warn(
             "VNPAY did not answer the query of payment {}, the run stops: {}",
@@ -46,6 +50,7 @@ class PaymentQueryJob {
             error.getCause().toString());
         return;
       } catch (RuntimeException error) {
+        metrics.jobFailed(MetricsJob.PAYMENT_QUERY);
         log.error("Could not check payment {}", due.reference(), error);
       }
     }

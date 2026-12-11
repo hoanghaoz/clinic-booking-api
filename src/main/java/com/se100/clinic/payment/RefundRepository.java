@@ -21,6 +21,15 @@ interface RefundRepository extends JpaRepository<Refund, Long> {
 
   Optional<Refund> findFirstByPaymentIdOrderByIdDesc(Long paymentId);
 
+  /** VNPAY refunds that have not been sent yet. */
+  @Query(
+      """
+      select count(r) from Refund r
+      where r.provider = 'VNPAY' and r.status = 'PENDING' and r.requestedAt is null
+        and r.payment.status = 'SUCCEEDED'
+      """)
+  long countWaitingToBeSent();
+
   /**
    * The VNPAY refund that has been due longest and was never sent, locked for the caller. A row
    * another transaction holds is passed over, so a run never waits.
