@@ -6,6 +6,8 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.se100.clinic.metric.Metrics;
+import com.se100.clinic.metric.MetricsJob;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.env.MockEnvironment;
@@ -14,7 +16,8 @@ import org.springframework.scheduling.support.CronExpression;
 
 class HoldExpiryJobTest {
   private final AppointmentHoldService holds = mock(AppointmentHoldService.class);
-  private final HoldExpiryJob job = new HoldExpiryJob(holds);
+  private final Metrics metrics = mock(Metrics.class);
+  private final HoldExpiryJob job = new HoldExpiryJob(holds, metrics);
 
   @Test
   void expireUnpaidHolds_shouldCarryOn_whenOneAppointmentFails() {
@@ -24,6 +27,7 @@ class HoldExpiryJobTest {
     job.expireUnpaidHolds();
 
     verify(holds).expire(2L);
+    verify(metrics).jobFailed(MetricsJob.HOLD_EXPIRY);
   }
 
   /** The test profile turns the schedule off, so a broken default would not show up elsewhere. */

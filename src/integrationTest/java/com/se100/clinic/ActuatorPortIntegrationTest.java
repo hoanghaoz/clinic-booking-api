@@ -34,9 +34,15 @@ class ActuatorPortIntegrationTest extends AbstractIntegrationTest {
         .contains(
             "http_server_requests_seconds_count",
             "http_server_requests_seconds_sum",
+            "http_server_requests_seconds_bucket",
             "jvm_memory_used_bytes",
             "jvm_memory_max_bytes",
-            "hikaricp_connections_pending");
+            "hikaricp_connections_pending",
+            "outbox_pending",
+            "outbox_failed",
+            "refund_pending")
+        // NaN would mean the number could not be read from the database.
+        .doesNotContain("outbox_pending NaN", "outbox_failed NaN", "refund_pending NaN");
   }
 
   @Test

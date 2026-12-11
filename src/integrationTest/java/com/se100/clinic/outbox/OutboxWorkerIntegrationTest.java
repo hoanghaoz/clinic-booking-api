@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.se100.clinic.AbstractIntegrationTest;
 import com.se100.clinic.config.RabbitMQConfig;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -36,6 +37,7 @@ class OutboxWorkerIntegrationTest extends AbstractIntegrationTest {
   @Autowired private OutboxWorker worker;
   @Autowired private OutboxService outboxService;
   @Autowired private OutboxProperties properties;
+  @Autowired private MeterRegistry registry;
   @Autowired private JdbcTemplate jdbc;
   @Autowired private TransactionTemplate transaction;
 
@@ -56,8 +58,11 @@ class OutboxWorkerIntegrationTest extends AbstractIntegrationTest {
   @Test
   void oneRun_shouldStopAfterOneBatch_whenNothingGetsThrough() {
     List<Long> ids = enqueueMany(120, UNROUTABLE_KEY);
+    double failuresBefore = outboxFailures();
 
     worker.processOutboxMessages();
+
+    assertThat(outboxFailures() - failuresBefore).isEqualTo(50);
 
     assertThat(ids).filteredOn(id -> row(id).get("attempt_count").equals(1)).hasSize(50);
     assertThat(ids).filteredOn(id -> row(id).get("attempt_count").equals(0)).hasSize(70);
@@ -90,6 +95,10 @@ class OutboxWorkerIntegrationTest extends AbstractIntegrationTest {
         .containsEntry("status", "FAILED")
         .containsEntry("last_error", "Returned")
         .containsEntry("attempt_count", properties.maxRetries() + 1);
+  }
+
+  private double outboxFailures() {
+    return registry.counter("job_failed", "task", "outbox_worker").count();
   }
 
   private List<Long> enqueueMany(int count, String routingKey) {
