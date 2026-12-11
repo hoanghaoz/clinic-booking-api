@@ -30,7 +30,7 @@ USER app
 ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=75"
 
 HEALTHCHECK --interval=10s --timeout=5s --start-period=60s --retries=3 \
-    CMD wget -qO /dev/null http://localhost:8080/actuator/health || exit 1
+    CMD wget -qO /dev/null http://localhost:9091/actuator/health || exit 1
 EXPOSE 8080
 
 ENTRYPOINT ["java", "-jar", "app.jar"]
