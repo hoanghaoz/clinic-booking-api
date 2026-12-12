@@ -20,6 +20,9 @@ app:
   security:
     jwt:
       enabled: ${JWT_ENABLED:true}
+    otp:
+      # Dev-only fallback so a fresh checkout works; prod must set OTP_PEPPER.
+      pepper: ${OTP_PEPPER:dev-only-otp-pepper-not-for-production-use}
 
 logging:
   level:

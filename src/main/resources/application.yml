@@ -114,6 +114,13 @@ app:
       refresh-cookie-name: refresh_token
       cookie-secure: ${JWT_COOKIE_SECURE:false}
       cookie-same-site: Lax
+    # One-time 6-digit codes sent by email (email verification, password reset).
+    otp:
+      ttl: 10m
+      max-attempts: 5
+      resend-cooldown: 60s
+      # Secret mixed into the stored code hash; at least 32 bytes. Required whenever JWT is enabled.
+      pepper: ${OTP_PEPPER:}
   # Dùng cho @Scheduled(zone=...) và spring.jackson.time-zone — đổi 1 chỗ, áp dụng toàn app.
   timezone: Asia/Ho_Chi_Minh
   cors:
