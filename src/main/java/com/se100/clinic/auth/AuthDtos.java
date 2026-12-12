@@ -68,6 +68,26 @@ public final class AuthDtos {
           @Size(max = 72, message = "Mật khẩu tối đa 72 ký tự")
           String password) {}
 
+  @Schema(requiredProperties = {"email", "code"})
+  public record VerifyEmailRequest(
+      @Schema(description = "Email đã đăng ký", example = "patient@example.com")
+          @NotBlank(message = "Email không được để trống")
+          @Email(message = "Email không đúng định dạng")
+          @Size(max = 254, message = "Email tối đa 254 ký tự")
+          String email,
+      @Schema(description = "Mã xác minh 6 chữ số gửi qua email", example = "123456")
+          @NotBlank(message = "Mã xác minh không được để trống")
+          @Pattern(regexp = "\\d{6}", message = "Mã xác minh gồm 6 chữ số")
+          String code) {}
+
+  @Schema(requiredProperties = {"email"})
+  public record ResendVerificationRequest(
+      @Schema(description = "Email đã đăng ký", example = "patient@example.com")
+          @NotBlank(message = "Email không được để trống")
+          @Email(message = "Email không đúng định dạng")
+          @Size(max = 254, message = "Email tối đa 254 ký tự")
+          String email) {}
+
   @Schema(requiredProperties = {"accessToken", "tokenType", "expiresIn"})
   public record TokenResponse(
       String accessToken,

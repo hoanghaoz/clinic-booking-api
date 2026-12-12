@@ -21,6 +21,7 @@ import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -38,6 +39,8 @@ public class AuthService {
   private final UserRepository userRepository;
   private final RefreshTokenRepository refreshTokenRepository;
   private final JwtTokenService tokens;
+  private final ApplicationEventPublisher events;
+  private final OtpStore otpStore;
   private final long refreshLifetimeSeconds;
   private final BCryptPasswordEncoder passwords = new BCryptPasswordEncoder();
   private final SecureRandom secureRandom = new SecureRandom();
@@ -48,6 +51,8 @@ public class AuthService {
       UserRepository userRepository,
       RefreshTokenRepository refreshTokenRepository,
       JwtTokenService tokens,
+      ApplicationEventPublisher events,
+      OtpStore otpStore,
       @Value("${app.security.jwt.refresh-lifetime-seconds:604800}") long refreshLifetimeSeconds) {
     if (refreshLifetimeSeconds < MIN_REFRESH_LIFETIME_SECONDS
         || refreshLifetimeSeconds > MAX_REFRESH_LIFETIME_SECONDS) {
@@ -57,14 +62,24 @@ public class AuthService {
     this.userRepository = userRepository;
     this.refreshTokenRepository = refreshTokenRepository;
     this.tokens = tokens;
+    this.events = events;
+    this.otpStore = otpStore;
     this.refreshLifetimeSeconds = refreshLifetimeSeconds;
   }
 
   AuthService(
       UserRepository userRepository,
       RefreshTokenRepository refreshTokenRepository,
-      JwtTokenService tokens) {
-    this(userRepository, refreshTokenRepository, tokens, DEFAULT_REFRESH_LIFETIME_SECONDS);
+      JwtTokenService tokens,
+      ApplicationEventPublisher events,
+      OtpStore otpStore) {
+    this(
+        userRepository,
+        refreshTokenRepository,
+        tokens,
+        events,
+        otpStore,
+        DEFAULT_REFRESH_LIFETIME_SECONDS);
   }
 
   @Transactional
@@ -135,7 +150,11 @@ public class AuthService {
     user.setStatus(UserStatus.ACTIVE);
 
     try {
-      return AuthDtos.RegisterResponse.from(userRepository.saveAndFlush(user));
+      User saved = userRepository.saveAndFlush(user);
+      // The first code is sent on its own; a resend right after must wait out the cooldown.
+      otpStore.tryAcquireCooldown(saved.getId(), OtpPurpose.EMAIL_VERIFICATION);
+      requestCode(saved, OtpPurpose.EMAIL_VERIFICATION);
+      return AuthDtos.RegisterResponse.from(saved);
     } catch (DataIntegrityViolationException e) {
       if (DbErrors.isUniqueViolation(e)) {
         String constraint = DbErrors.constraintName(e);
@@ -165,7 +184,56 @@ public class AuthService {
     if (!valid || user == null || user.getStatus() != UserStatus.ACTIVE) {
       throw invalidCredentials();
     }
+    // Checked only after the password matched, so it says nothing about accounts to strangers.
+    if (user.getEmailVerifiedAt() == null) {
+      throw new BusinessException(
+          AuthErrorCode.EMAIL_NOT_VERIFIED, "Email chưa được xác minh, vui lòng nhập mã đã gửi");
+    }
     return issueSession(user, Instant.now());
+  }
+
+  /** Confirms the email with the code from the mail. A wrong, expired or used code is one error. */
+  @Transactional
+  public void verifyEmail(AuthDtos.VerifyEmailRequest request) {
+    User user = findActiveByEmail(request.email());
+    if (user == null
+        || !otpStore.verifyAndConsume(
+            user.getId(), OtpPurpose.EMAIL_VERIFICATION, request.code())) {
+      throw invalidOtp();
+    }
+    if (user.getEmailVerifiedAt() == null) {
+      user.setEmailVerifiedAt(Instant.now());
+      userRepository.save(user);
+    }
+  }
+
+  /**
+   * Sends a new verification code. Always completes quietly: an unknown email, an already verified
+   * account and a request inside the cooldown look the same to the caller.
+   */
+  public void resendVerification(AuthDtos.ResendVerificationRequest request) {
+    User user = findActiveByEmail(request.email());
+    if (user != null
+        && user.getEmailVerifiedAt() == null
+        && otpStore.tryAcquireCooldown(user.getId(), OtpPurpose.EMAIL_VERIFICATION)) {
+      requestCode(user, OtpPurpose.EMAIL_VERIFICATION);
+    }
+  }
+
+  private void requestCode(User user, OtpPurpose purpose) {
+    events.publishEvent(new OtpRequested(user.getId(), user.getEmail(), purpose));
+  }
+
+  /** The single ACTIVE account with this email, or null. */
+  private User findActiveByEmail(String email) {
+    if (email == null) {
+      return null;
+    }
+    List<User> matches =
+        userRepository.findAllByEmailIgnoreCase(email.trim().toLowerCase(Locale.ROOT));
+    return matches.size() == 1 && matches.getFirst().getStatus() == UserStatus.ACTIVE
+        ? matches.getFirst()
+        : null;
   }
 
   /**
@@ -275,6 +343,10 @@ public class AuthService {
   private static BusinessException invalidCredentials() {
     return new BusinessException(
         AuthErrorCode.INVALID_CREDENTIALS, "Thông tin đăng nhập không hợp lệ");
+  }
+
+  private static BusinessException invalidOtp() {
+    return new BusinessException(AuthErrorCode.INVALID_OTP, "Mã không hợp lệ hoặc đã hết hạn");
   }
 
   private static BusinessException invalidRefreshToken() {

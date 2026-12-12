@@ -1,6 +1,7 @@
 package com.se100.clinic.auth;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -207,5 +208,89 @@ class AuthControllerTest {
                         Matchers.containsString("Path=/api/v1/auth"))));
 
     verify(authService).logout("token-to-revoke");
+  }
+
+  @Test
+  void verifyEmail_returns204WithEmptyBody() throws Exception {
+    mockMvc
+        .perform(
+            post("/api/v1/auth/verify-email")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\": \"patient01@example.com\", \"code\": \"123456\"}"))
+        .andExpect(status().isNoContent())
+        .andExpect(content().string(""));
+
+    verify(authService)
+        .verifyEmail(new AuthDtos.VerifyEmailRequest("patient01@example.com", "123456"));
+  }
+
+  @Test
+  void verifyEmail_whenCodeIsNotSixDigits_returns400_andNeverCallsService() throws Exception {
+    mockMvc
+        .perform(
+            post("/api/v1/auth/verify-email")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\": \"patient01@example.com\", \"code\": \"12ab\"}"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+
+    verifyNoInteractions(authService);
+  }
+
+  @Test
+  void verifyEmail_whenCodeRejected_returns400InvalidOtp() throws Exception {
+    doThrow(new BusinessException(AuthErrorCode.INVALID_OTP, "Mã không hợp lệ hoặc đã hết hạn"))
+        .when(authService)
+        .verifyEmail(any());
+
+    mockMvc
+        .perform(
+            post("/api/v1/auth/verify-email")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\": \"patient01@example.com\", \"code\": \"123456\"}"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("INVALID_OTP"));
+  }
+
+  @Test
+  void resendVerification_returns204WithEmptyBody() throws Exception {
+    mockMvc
+        .perform(
+            post("/api/v1/auth/resend-verification")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\": \"patient01@example.com\"}"))
+        .andExpect(status().isNoContent())
+        .andExpect(content().string(""));
+
+    verify(authService)
+        .resendVerification(new AuthDtos.ResendVerificationRequest("patient01@example.com"));
+  }
+
+  @Test
+  void resendVerification_whenEmailInvalid_returns400_andNeverCallsService() throws Exception {
+    mockMvc
+        .perform(
+            post("/api/v1/auth/resend-verification")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\": \"not-an-email\"}"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+
+    verifyNoInteractions(authService);
+  }
+
+  @Test
+  void login_whenEmailNotVerified_returns403EmailNotVerified() throws Exception {
+    when(authService.login(any()))
+        .thenThrow(
+            new BusinessException(AuthErrorCode.EMAIL_NOT_VERIFIED, "Email chưa được xác minh"));
+
+    mockMvc
+        .perform(
+            post("/api/v1/auth/login")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"username\": \"patient01\", \"password\": \"Password123!\"}"))
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.code").value("EMAIL_NOT_VERIFIED"));
   }
 }
