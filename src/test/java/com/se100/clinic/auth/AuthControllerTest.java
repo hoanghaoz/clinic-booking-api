@@ -293,4 +293,66 @@ class AuthControllerTest {
         .andExpect(status().isForbidden())
         .andExpect(jsonPath("$.code").value("EMAIL_NOT_VERIFIED"));
   }
+
+  @Test
+  void forgotPassword_returns204WithEmptyBody() throws Exception {
+    mockMvc
+        .perform(
+            post("/api/v1/auth/forgot-password")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\": \"patient01@example.com\"}"))
+        .andExpect(status().isNoContent())
+        .andExpect(content().string(""));
+
+    verify(authService).forgotPassword(new AuthDtos.ForgotPasswordRequest("patient01@example.com"));
+  }
+
+  @Test
+  void resetPassword_returns204WithEmptyBody() throws Exception {
+    mockMvc
+        .perform(
+            post("/api/v1/auth/reset-password")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    "{\"email\": \"patient01@example.com\", \"code\": \"123456\","
+                        + " \"newPassword\": \"BrandNew123!\"}"))
+        .andExpect(status().isNoContent())
+        .andExpect(content().string(""));
+
+    verify(authService)
+        .resetPassword(
+            new AuthDtos.ResetPasswordRequest("patient01@example.com", "123456", "BrandNew123!"));
+  }
+
+  @Test
+  void resetPassword_whenFieldsInvalid_returns400_andNeverCallsService() throws Exception {
+    mockMvc
+        .perform(
+            post("/api/v1/auth/reset-password")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    "{\"email\": \"not-an-email\", \"code\": \"12\", \"newPassword\": \"short\"}"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+        .andExpect(jsonPath("$.errors.length()").value(3));
+
+    verifyNoInteractions(authService);
+  }
+
+  @Test
+  void resetPassword_whenCodeRejected_returns400InvalidOtp() throws Exception {
+    doThrow(new BusinessException(AuthErrorCode.INVALID_OTP, "Mã không hợp lệ hoặc đã hết hạn"))
+        .when(authService)
+        .resetPassword(any());
+
+    mockMvc
+        .perform(
+            post("/api/v1/auth/reset-password")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    "{\"email\": \"patient01@example.com\", \"code\": \"123456\","
+                        + " \"newPassword\": \"BrandNew123!\"}"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("INVALID_OTP"));
+  }
 }

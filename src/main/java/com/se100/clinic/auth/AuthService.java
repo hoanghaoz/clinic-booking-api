@@ -95,12 +95,9 @@ public class AuthService {
     }
 
     String rawPassword = request.password();
-    if (rawPassword == null || rawPassword.isBlank()) {
-      violations.add(new FieldViolation("password", "Mật khẩu không được để trống"));
-    } else if (rawPassword.length() < 8 || rawPassword.length() > BCRYPT_MAX_BYTES) {
-      violations.add(new FieldViolation("password", "Mật khẩu phải từ 8 đến 72 ký tự"));
-    } else if (rawPassword.getBytes(StandardCharsets.UTF_8).length > BCRYPT_MAX_BYTES) {
-      violations.add(new FieldViolation("password", "Mật khẩu không được vượt quá 72 byte UTF-8"));
+    String passwordProblem = passwordProblem(rawPassword);
+    if (passwordProblem != null) {
+      violations.add(new FieldViolation("password", passwordProblem));
     }
 
     UserRole resolvedRole = request.role() == null ? UserRole.PATIENT : request.role();
@@ -218,6 +215,57 @@ public class AuthService {
         && otpStore.tryAcquireCooldown(user.getId(), OtpPurpose.EMAIL_VERIFICATION)) {
       requestCode(user, OtpPurpose.EMAIL_VERIFICATION);
     }
+  }
+
+  /** Sends a password reset code. Same quiet behaviour as {@link #resendVerification}. */
+  public void forgotPassword(AuthDtos.ForgotPasswordRequest request) {
+    User user = findActiveByEmail(request.email());
+    if (user != null && otpStore.tryAcquireCooldown(user.getId(), OtpPurpose.PASSWORD_RESET)) {
+      requestCode(user, OtpPurpose.PASSWORD_RESET);
+    }
+  }
+
+  /**
+   * Sets a new password after the emailed code is confirmed and ends every session of the account.
+   * Proving the code also proves the user reads this mailbox, so an unverified email becomes
+   * verified. The user is not logged in; they sign in with the new password.
+   */
+  @Transactional
+  public void resetPassword(AuthDtos.ResetPasswordRequest request) {
+    // Checked before the code is used, so a too weak password does not burn a valid code.
+    String passwordProblem = passwordProblem(request.newPassword());
+    if (passwordProblem != null) {
+      throw new BusinessException(
+          CommonErrorCode.VALIDATION_ERROR,
+          "Dữ liệu gửi lên không hợp lệ",
+          List.of(new FieldViolation("newPassword", passwordProblem)));
+    }
+    User user = findActiveByEmail(request.email());
+    if (user == null
+        || !otpStore.verifyAndConsume(user.getId(), OtpPurpose.PASSWORD_RESET, request.code())) {
+      throw invalidOtp();
+    }
+    Instant now = Instant.now();
+    user.setPasswordHashed(passwords.encode(request.newPassword()));
+    if (user.getEmailVerifiedAt() == null) {
+      user.setEmailVerifiedAt(now);
+    }
+    userRepository.save(user);
+    refreshTokenRepository.revokeAllActiveByUserId(user.getId(), now);
+  }
+
+  /** What is wrong with a new password, in Vietnamese for the user, or null when it is fine. */
+  private static String passwordProblem(String rawPassword) {
+    if (rawPassword == null || rawPassword.isBlank()) {
+      return "Mật khẩu không được để trống";
+    }
+    if (rawPassword.length() < 8 || rawPassword.length() > BCRYPT_MAX_BYTES) {
+      return "Mật khẩu phải từ 8 đến 72 ký tự";
+    }
+    if (rawPassword.getBytes(StandardCharsets.UTF_8).length > BCRYPT_MAX_BYTES) {
+      return "Mật khẩu không được vượt quá 72 byte UTF-8";
+    }
+    return null;
   }
 
   private void requestCode(User user, OtpPurpose purpose) {

@@ -126,6 +126,37 @@ class AuthController {
     return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
   }
 
+  @PostMapping("/forgot-password")
+  @Operation(
+      summary = "Quên mật khẩu: gửi mã đặt lại mật khẩu qua email",
+      description =
+          "Luôn trả 204 dù email có tồn tại hay không. Mỗi tài khoản chỉ được gửi 1 lần mỗi 60 giây;"
+              + " yêu cầu trong thời gian chờ bị bỏ qua. FE tự đếm ngược 60 giây.")
+  @ApiResponse(responseCode = "204", description = "Đã nhận yêu cầu, KHÔNG có body")
+  ResponseEntity<Void> forgotPassword(@Valid @RequestBody AuthDtos.ForgotPasswordRequest request) {
+    service.forgotPassword(request);
+    return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
+  }
+
+  @PostMapping("/reset-password")
+  @Operation(
+      summary = "Đặt lại mật khẩu bằng mã gửi qua email",
+      description =
+          "Mã có hiệu lực 10 phút, dùng một lần, nhập sai 5 lần thì bị hủy. Thành công thì mọi"
+              + " phiên đăng nhập cũ bị thu hồi và email được tính là đã xác minh. Không tự đăng nhập:"
+              + " FE chuyển người dùng về trang đăng nhập.")
+  @ApiResponse(responseCode = "204", description = "Đã đổi mật khẩu, KHÔNG có body")
+  @ApiResponse(
+      responseCode = "400",
+      description =
+          "INVALID_OTP — mã sai, hết hạn hoặc đã dùng; hoặc VALIDATION_ERROR — mật khẩu mới không hợp lệ",
+      content =
+          @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.ERROR_SCHEMA)))
+  ResponseEntity<Void> resetPassword(@Valid @RequestBody AuthDtos.ResetPasswordRequest request) {
+    service.resetPassword(request);
+    return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
+  }
+
   @PostMapping("/refresh")
   @Operation(
       summary = "Làm mới access token và xoay vòng refresh token (rotation)",
