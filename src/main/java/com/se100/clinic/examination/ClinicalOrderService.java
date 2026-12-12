@@ -75,7 +75,7 @@ public class ClinicalOrderService {
    */
   @Transactional
   public OrderDetail addOrder(UUID visitPublicId, Long doctorId, CreateOrderRequest request) {
-    MedicalVisit visit = access.requireOwned(visitPublicId, doctorId);
+    MedicalVisit visit = access.requireOwnedForUpdate(visitPublicId, doctorId);
     VisitAccess.requireOpen(visit);
 
     CatalogItem item =

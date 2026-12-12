@@ -1,7 +1,9 @@
 package com.se100.clinic.examination;
 
+import com.se100.clinic.examination.ExaminationDtos.CloseResponse;
 import com.se100.clinic.examination.ExaminationDtos.PatientHistoryResponse;
 import com.se100.clinic.examination.ExaminationDtos.QueueItem;
+import com.se100.clinic.examination.ExaminationDtos.SettlementView;
 import com.se100.clinic.examination.ExaminationDtos.UpdateExaminationRequest;
 import com.se100.clinic.examination.ExaminationDtos.VisitDetail;
 import com.se100.clinic.examination.enums.MedicalVisitStatus;
@@ -46,10 +48,13 @@ class ExaminationController {
           + " VISIT_CLOSED (409) — lượt khám đã đóng hồ sơ";
 
   private final ExaminationService examinations;
+  private final VisitClosingService closing;
   private final CurrentActor actor;
 
-  ExaminationController(ExaminationService examinations, CurrentActor actor) {
+  ExaminationController(
+      ExaminationService examinations, VisitClosingService closing, CurrentActor actor) {
     this.examinations = examinations;
+    this.closing = closing;
     this.actor = actor;
   }
 
@@ -128,6 +133,46 @@ class ExaminationController {
       @Valid @RequestBody UpdateExaminationRequest request) {
     return ApiResult.of(
         examinations.update(publicId, actor.doctor(authentication).doctorId(), request));
+  }
+
+  @GetMapping("/{publicId}/settlement")
+  @Operation(
+      summary = "Xem quyết toán của lượt khám",
+      description =
+          "Phí khám đã chốt lúc đặt + phí các hạng mục chỉ định thêm − tiền đã thu (cọc và thu tại"
+              + " quầy, trừ phần đã hoàn hoặc đang hoàn). `outcome`: DUE (bệnh nhân còn phải trả"
+              + " `amountDue`), REFUND_DUE (phòng khám thu dư, cần trả lại `amountToReturn`),"
+              + " SETTLED (đã đủ). Xem được cả khi lượt khám đã đóng hồ sơ.")
+  @ApiResponse(
+      responseCode = "403",
+      description = "VISIT_NOT_ASSIGNED — lượt khám của bác sĩ khác",
+      content =
+          @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.ERROR_SCHEMA)))
+  ApiResult<SettlementView> settlement(Authentication authentication, @PathVariable UUID publicId) {
+    return ApiResult.of(closing.settlement(publicId, actor.doctor(authentication).doctorId()));
+  }
+
+  @PostMapping("/{publicId}/close")
+  @Operation(
+      summary = "Đóng hồ sơ khám",
+      description =
+          "Chuyển lượt khám và lịch hẹn sang COMPLETED; sau đó hồ sơ chỉ đọc. Chỉ đóng được khi"
+              + " bệnh nhân không còn nợ: còn phải thu thì trả 409 VISIT_UNSETTLED và lượt khám"
+              + " giữ nguyên. Nếu phòng khám đang giữ dư tiền (REFUND_DUE) thì vẫn đóng và"
+              + " `settlement` cho biết số cần trả lại.")
+  @ApiResponse(
+      responseCode = "403",
+      description = "VISIT_NOT_ASSIGNED — lượt khám của bác sĩ khác",
+      content =
+          @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.ERROR_SCHEMA)))
+  @ApiResponse(
+      responseCode = "409",
+      description =
+          "VISIT_UNSETTLED — bệnh nhân còn phải trả; VISIT_CLOSED — lượt khám đã đóng hồ sơ",
+      content =
+          @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.ERROR_SCHEMA)))
+  ApiResult<CloseResponse> close(Authentication authentication, @PathVariable UUID publicId) {
+    return ApiResult.of(closing.close(publicId, actor.doctor(authentication).doctorId()));
   }
 
   @GetMapping("/{publicId}/patient-history")

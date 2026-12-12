@@ -733,4 +733,238 @@ class ClinicalIntegrationTest extends AbstractIntegrationTest {
     var summary = call(HttpMethod.GET, VISITS + "/" + visit + "/summary", f.doctorToken, null);
     assertThat(data(summary)).containsEntry("finalDiagnosis", "Viêm họng");
   }
+
+  // ---- EXAM-09: đóng hồ sơ khám và quyết toán -----------------------------------------------
+
+  /** Money the counter collected for the visit's appointment, as a settlement payment. */
+  private void collect(String visit, String amount) {
+    String reference = UUID.randomUUID().toString().replace("-", "");
+    long appointment =
+        jdbc.queryForObject(
+            "select appointment_id from medical_visits where public_id = ?::uuid",
+            Long.class,
+            visit);
+    long invoice =
+        jdbc.queryForObject(
+            """
+            insert into invoices (public_id, code, appointment_id, buyer_name_snapshot, subtotal,
+              total_amount)
+            values (?, ?, ?, 'Test patient', 0, 0) returning id
+            """,
+            Long.class,
+            UUID.randomUUID(),
+            "HD-" + reference,
+            appointment);
+    jdbc.update(
+        """
+        insert into payments (public_id, receipt_code, invoice_id, kind, method, amount, status,
+          idempotency_key, paid_at)
+        values (?, ?, ?, 'SETTLEMENT', 'CASH', ?, 'SUCCEEDED', ?, now())
+        """,
+        UUID.randomUUID(),
+        "PT-" + reference,
+        invoice,
+        new BigDecimal(amount),
+        reference);
+  }
+
+  /** Amounts come as JSON numbers of any scale, so they are compared by value. */
+  private static void assertAmounts(
+      Map<String, Object> body,
+      long baseFee,
+      long additionalFees,
+      long totalFee,
+      long collected,
+      long amountDue,
+      long amountToReturn) {
+    var expected =
+        Map.of(
+            "baseFee", baseFee,
+            "additionalFees", additionalFees,
+            "totalFee", totalFee,
+            "collected", collected,
+            "amountDue", amountDue,
+            "amountToReturn", amountToReturn);
+    expected.forEach(
+        (name, value) ->
+            assertThat(new BigDecimal(String.valueOf(body.get(name))))
+                .as(name)
+                .isEqualByComparingTo(BigDecimal.valueOf(value)));
+  }
+
+  private ResponseEntity<Map<String, Object>> settlement(String token, String visit) {
+    return call(HttpMethod.GET, VISITS + "/" + visit + "/settlement", token, null);
+  }
+
+  private ResponseEntity<Map<String, Object>> close(String token, String visit) {
+    return call(HttpMethod.POST, VISITS + "/" + visit + "/close", token, null);
+  }
+
+  private String visitStatus(String visit) {
+    return jdbc.queryForObject(
+        "select status from medical_visits where public_id = ?::uuid", String.class, visit);
+  }
+
+  private String appointmentStatusOf(String visit) {
+    return jdbc.queryForObject(
+        """
+        select a.status from appointments a join medical_visits mv on mv.appointment_id = a.id
+        where mv.public_id = ?::uuid
+        """,
+        String.class,
+        visit);
+  }
+
+  @Test
+  void settlement_shouldShowWhatTheVisitCostsAndWhatIsLeftToPay() {
+    var f = new Fixture();
+    String visit = f.openVisit();
+    order(f, visit, item("Xét nghiệm máu", "250000", true));
+    collect(visit, "30000");
+
+    var response = settlement(f.doctorToken, visit);
+
+    assertThat(status(response)).isEqualTo(200);
+    var body = data(response);
+    assertAmounts(body, 100000, 250000, 350000, 30000, 320000, 0);
+    assertThat(body).containsEntry("outcome", "DUE");
+    // The internal appointment id is not part of the answer.
+    assertThat(body).doesNotContainKey("appointmentId");
+  }
+
+  @Test
+  void settlement_shouldBeRefusedToAnotherDoctor() {
+    var f = new Fixture();
+    String visit = f.openVisit();
+
+    assertThat(status(settlement(f.otherDoctorToken, visit))).isEqualTo(403);
+    assertThat(status(settlement(f.roomStaffToken, visit))).isEqualTo(403);
+    assertThat(status(settlement(null, visit))).isEqualTo(401);
+  }
+
+  @Test
+  void settlement_shouldStillBeReadable_afterTheVisitIsClosed() {
+    var f = new Fixture();
+    String visit = f.openVisit();
+    collect(visit, "100000");
+    assertThat(status(close(f.doctorToken, visit))).isEqualTo(200);
+
+    assertThat(data(settlement(f.doctorToken, visit))).containsEntry("outcome", "SETTLED");
+  }
+
+  @Test
+  void close_shouldRefuseAndKeepTheVisitOpen_whenMoneyIsStillDue() {
+    var f = new Fixture();
+    String visit = f.openVisit();
+
+    var response = close(f.doctorToken, visit);
+
+    assertThat(status(response)).isEqualTo(409);
+    assertThat(code(response)).isEqualTo("VISIT_UNSETTLED");
+    assertThat(visitStatus(visit)).isEqualTo("IN_PROGRESS");
+    assertThat(appointmentStatusOf(visit)).isEqualTo("CHECKED_IN");
+  }
+
+  @Test
+  void close_shouldCompleteTheVisitAndTheAppointment_whenEverythingIsPaid() {
+    var f = new Fixture();
+    String visit = f.openVisit();
+    collect(visit, "100000");
+
+    var response = close(f.doctorToken, visit);
+
+    assertThat(status(response)).isEqualTo(200);
+    assertThat(data(response)).containsEntry("status", "COMPLETED").containsKey("completedAt");
+    assertThat(map(data(response).get("settlement"))).containsEntry("outcome", "SETTLED");
+    assertThat(visitStatus(visit)).isEqualTo("COMPLETED");
+    assertThat(
+            count(
+                "select count(*) from medical_visits where public_id = ?::uuid"
+                    + " and completed_at is not null",
+                visit))
+        .isEqualTo(1);
+    assertThat(appointmentStatusOf(visit)).isEqualTo("COMPLETED");
+    assertThat(
+            count(
+                """
+                select count(*) from appointment_histories h
+                join medical_visits mv on mv.appointment_id = h.appointment_id
+                where mv.public_id = ?::uuid and h.action = 'COMPLETED'
+                  and h.old_status = 'CHECKED_IN' and h.new_status = 'COMPLETED'
+                """,
+                visit))
+        .isEqualTo(1);
+  }
+
+  /** The clinic holds more than the total: the visit closes and the excess is reported. */
+  @Test
+  void close_shouldComplete_whenMoreWasCollectedThanTheTotal() {
+    var f = new Fixture();
+    String visit = f.openVisit();
+    collect(visit, "150000");
+
+    var response = close(f.doctorToken, visit);
+
+    assertThat(status(response)).isEqualTo(200);
+    var settlement = map(data(response).get("settlement"));
+    assertAmounts(settlement, 100000, 0, 100000, 150000, 0, 50000);
+    assertThat(settlement).containsEntry("outcome", "REFUND_DUE");
+    assertThat(visitStatus(visit)).isEqualTo("COMPLETED");
+  }
+
+  /** A fee ordered after the base price was paid makes the visit owe money again. */
+  @Test
+  void close_shouldRefuse_whenAnExtraOrderWasAddedAfterThePayment() {
+    var f = new Fixture();
+    String visit = f.openVisit();
+    collect(visit, "100000");
+    order(f, visit, item("Siêu âm", "250000", true));
+
+    var refused = close(f.doctorToken, visit);
+
+    assertThat(status(refused)).isEqualTo(409);
+    assertThat(code(refused)).isEqualTo("VISIT_UNSETTLED");
+
+    collect(visit, "250000");
+    assertThat(status(close(f.doctorToken, visit))).isEqualTo(200);
+  }
+
+  @Test
+  void close_shouldRefuseASecondClose() {
+    var f = new Fixture();
+    String visit = f.openVisit();
+    collect(visit, "100000");
+    assertThat(status(close(f.doctorToken, visit))).isEqualTo(200);
+
+    var again = close(f.doctorToken, visit);
+
+    assertThat(status(again)).isEqualTo(409);
+    assertThat(code(again)).isEqualTo("VISIT_CLOSED");
+  }
+
+  @Test
+  void close_shouldBeRefusedToAnotherDoctorAndToStaff() {
+    var f = new Fixture();
+    String visit = f.openVisit();
+    collect(visit, "100000");
+
+    assertThat(status(close(f.otherDoctorToken, visit))).isEqualTo(403);
+    assertThat(status(close(f.roomStaffToken, visit))).isEqualTo(403);
+    assertThat(status(close(null, visit))).isEqualTo(401);
+    assertThat(visitStatus(visit)).isEqualTo("IN_PROGRESS");
+  }
+
+  /** Once the visit is closed no order can be added, so its fee cannot change any more. */
+  @Test
+  void addOrder_shouldBeRefused_afterTheVisitIsClosed() {
+    var f = new Fixture();
+    String visit = f.openVisit();
+    collect(visit, "100000");
+    assertThat(status(close(f.doctorToken, visit))).isEqualTo(200);
+
+    var response = addOrder(f.doctorToken, visit, item("Siêu âm", "250000", true));
+
+    assertThat(status(response)).isEqualTo(409);
+    assertThat(code(response)).isEqualTo("VISIT_CLOSED");
+  }
 }

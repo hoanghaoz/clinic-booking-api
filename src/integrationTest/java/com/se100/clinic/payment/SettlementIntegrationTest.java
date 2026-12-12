@@ -48,8 +48,8 @@ class SettlementIntegrationTest extends AbstractPaymentIntegrationTest {
   void settle_shouldAddEveryExtraFeeOfTheVisit() {
     Booked booked = book(100000);
     paidDeposit(booked.id(), "30000");
-    charge(booked, 11L, "50000");
-    charge(booked, 12L, "25000.50");
+    charge(booked, "50000");
+    charge(booked, "25000.50");
 
     Settlement result = settlement.settle(booked.id());
 
@@ -86,8 +86,13 @@ class SettlementIntegrationTest extends AbstractPaymentIntegrationTest {
   @Test
   void settle_shouldIgnoreAFeeTakenOffTheInvoice() {
     Booked booked = book(100000);
-    charge(booked, 11L, "50000");
-    jdbc.update("update invoice_items set voided_at = now() where charge_key = 'ORDER:11'");
+    charge(booked, "50000");
+    jdbc.update(
+        """
+        update invoice_items set voided_at = now()
+        where invoice_id in (select id from invoices where appointment_id = ?)
+        """,
+        booked.id());
 
     assertThat(settlement.settle(booked.id()).additionalFees()).isEqualByComparingTo("0");
   }
@@ -95,7 +100,7 @@ class SettlementIntegrationTest extends AbstractPaymentIntegrationTest {
   @Test
   void settle_shouldIgnoreAVoidedInvoice() {
     Booked booked = book(100000);
-    charge(booked, 11L, "50000");
+    charge(booked, "50000");
     jdbc.update(
         "update invoices set status = 'VOID', voided_at = now() where appointment_id = ?",
         booked.id());
@@ -107,7 +112,7 @@ class SettlementIntegrationTest extends AbstractPaymentIntegrationTest {
   @Test
   void settle_shouldCountTheFeesOfAnIssuedInvoice() {
     Booked booked = book(100000);
-    charge(booked, 11L, "50000");
+    charge(booked, "50000");
     jdbc.update(
         "update invoices set status = 'ISSUED', issued_at = now() where appointment_id = ?",
         booked.id());
@@ -192,7 +197,7 @@ class SettlementIntegrationTest extends AbstractPaymentIntegrationTest {
     Booked booked = book(100000);
     Booked other = book(100000);
     paidDeposit(other.id(), "30000");
-    charge(other, 11L, "50000");
+    charge(other, "50000");
 
     Settlement result = settlement.settle(booked.id());
 
@@ -213,7 +218,7 @@ class SettlementIntegrationTest extends AbstractPaymentIntegrationTest {
    * Puts one extra fee on the open invoice of the appointment, as the examination flow would. The
    * line is written directly: a real medical order would need a whole visit around it.
    */
-  private void charge(Booked booked, long orderId, String price) {
+  private void charge(Booked booked, String price) {
     String reference = UUID.randomUUID().toString().replace("-", "");
     jdbc.update(
         """
@@ -233,7 +238,8 @@ class SettlementIntegrationTest extends AbstractPaymentIntegrationTest {
         select id, 'ADDITIONAL', ?, 'Chỉ định thêm', ?, ?
         from invoices where appointment_id = ? and status = 'DRAFT'
         """,
-        "ORDER:" + orderId,
+        // Not the "ORDER:" prefix of real charges, whose key must stay unique across the database.
+        "SETTLEMENT-TEST:" + UUID.randomUUID(),
         new BigDecimal(price),
         new BigDecimal(price),
         booked.id());

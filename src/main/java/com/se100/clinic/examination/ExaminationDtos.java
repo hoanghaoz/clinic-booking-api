@@ -5,6 +5,7 @@ import com.se100.clinic.examination.enums.MedicalOrderStatus;
 import com.se100.clinic.examination.enums.MedicalResultStatus;
 import com.se100.clinic.examination.enums.MedicalVisitStatus;
 import com.se100.clinic.patient.MedicalHistoryDtos.MedicalHistorySummaryResponse;
+import com.se100.clinic.payment.SettlementDtos.Outcome;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
@@ -159,4 +160,20 @@ public final class ExaminationDtos {
   @Schema(requiredProperties = {"medicalHistory", "previousVisits"})
   public record PatientHistoryResponse(
       MedicalHistorySummaryResponse medicalHistory, List<PreviousVisit> previousVisits) {}
+
+  // ---- settlement and closing (EXAM-09) ------------------------------------------------------
+
+  /** What the visit costs and where the money stands. Amounts are in VND, never negative. */
+  public record SettlementView(
+      BigDecimal baseFee,
+      BigDecimal additionalFees,
+      BigDecimal totalFee,
+      BigDecimal collected,
+      BigDecimal amountDue,
+      BigDecimal amountToReturn,
+      Outcome outcome) {}
+
+  /** The visit after it was closed, with the settlement it was closed on. */
+  public record CloseResponse(
+      MedicalVisitStatus status, Instant completedAt, SettlementView settlement) {}
 }

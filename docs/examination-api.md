@@ -1,6 +1,6 @@
 # API khám bệnh của bác sĩ
 
-Module `examination` triển khai REC-05, EXAM-01, EXAM-02, EXAM-03. Quy ước chung về `ApiResult`, `ProblemDetail`, phân trang và thời gian nằm tại [API conventions](conventions/api-conventions.md).
+Module `examination` triển khai REC-05, EXAM-01, EXAM-02, EXAM-03 và EXAM-09 (quyết toán, đóng hồ sơ khám). Quy ước chung về `ApiResult`, `ProblemDetail`, phân trang và thời gian nằm tại [API conventions](conventions/api-conventions.md).
 
 ## Ranh giới
 
@@ -23,6 +23,8 @@ Gốc: `/api/v1/medical-visits`. Tất cả cần vai trò `DOCTOR`.
 | POST | `/{publicId}/start` | `WAITING` → `IN_PROGRESS`; gọi lại không đổi |
 | PUT | `/{publicId}/examination` | Ghi triệu chứng, chẩn đoán ban đầu, tư vấn, sinh hiệu |
 | GET | `/{publicId}/patient-history` | Tiền sử, lịch sử khám và kết quả cận lâm sàng cũ |
+| GET | `/{publicId}/settlement` | Quyết toán: phí khám + phí chỉ định thêm − tiền đã thu (EXAM-09) |
+| POST | `/{publicId}/close` | Đóng hồ sơ khám, chặn khi bệnh nhân còn nợ (EXAM-09) |
 
 ### `GET /my-queue`
 
@@ -71,9 +73,23 @@ Thay toàn bộ phần bác sĩ ghi; trường bỏ trống bị xóa.
 
 Chỉ bác sĩ phụ trách lượt khám mới xem được. `previousVisits` là tối đa 20 lượt cũ hơn của cùng bệnh nhân (không tính lượt hiện tại, không tính lượt đã hủy), mới nhất trước. `results` chỉ gồm kết quả đã duyệt (`VERIFIED`, `RELEASED`), kết quả nháp không hiện. Bệnh nhân chưa có dữ liệu thì các mảng rỗng, không lỗi.
 
+### Quyết toán và đóng hồ sơ (EXAM-09)
+
+`GET /{publicId}/settlement` trả `baseFee`, `additionalFees`, `totalFee`, `collected`, `amountDue`, `amountToReturn`, `outcome` (`DUE`, `REFUND_DUE`, `SETTLED`). Số liệu do `SettlementService` của module `payment` tính (BILL-02): giá chốt lúc đặt (`appointments.price_snapshot`) cộng các dòng `ADDITIONAL` chưa void của hóa đơn không `VOID`, trừ tiền đã thu (mọi payment `SUCCEEDED`, gồm cọc và thu tại quầy) đã trừ refund `PENDING` hoặc `SUCCEEDED`. Không trả id nội bộ của lịch hẹn. Đọc được cả khi lượt khám đã đóng.
+
+`POST /{publicId}/close` không có body:
+
+- `DUE`: `409 VISIT_UNSETTLED`, lượt khám và lịch hẹn giữ nguyên.
+- `SETTLED` hoặc `REFUND_DUE`: lượt khám sang `COMPLETED` (có `completed_at`), lịch hẹn `CHECKED_IN` sang `COMPLETED` kèm một dòng lịch sử (`action = COMPLETED`, `actor = SYSTEM`). Khi `REFUND_DUE` thì vẫn đóng, response báo `amountToReturn`; việc trả lại tiền là của quầy (BILL-04/05), không do endpoint này làm.
+- Đã đóng: `409 VISIT_CLOSED`.
+
+Hàng của lượt khám bị khóa (`select ... for update`) khi đóng và khi chỉ định thêm (`POST /orders`), nên không có khoản phí nào chen vào giữa lúc kiểm quyết toán và lúc đóng. Thứ tự khóa là lượt khám, bệnh nhân, lịch hẹn; các luồng thanh toán chỉ khóa bệnh nhân rồi lịch hẹn nên không đảo thứ tự.
+
+Chưa có kiểm tra "phiếu kết quả đã lập" trước khi đóng: hiện chỉ điều kiện quyết toán chặn việc đóng.
+
 ## Vòng đời trạng thái lượt khám
 
-`WAITING` → `IN_PROGRESS` → `AWAITING_RESULTS` → `COMPLETED`; `CANCELLED` từ lúc tiếp nhận. Module này chuyển `WAITING` → `IN_PROGRESS`. `COMPLETED` và `CANCELLED` là đã đóng hồ sơ: `start` và `PUT` trả `409 VISIT_CLOSED`.
+`WAITING` → `IN_PROGRESS` → `AWAITING_RESULTS` → `COMPLETED`; `CANCELLED` từ lúc tiếp nhận. Module này chuyển `WAITING` → `IN_PROGRESS`, và `close` (EXAM-09) chuyển sang `COMPLETED` từ bất kỳ trạng thái nào chưa đóng (hiện chưa có chỗ nào đặt `AWAITING_RESULTS`). `COMPLETED` và `CANCELLED` là đã đóng hồ sơ: `start` và `PUT` trả `409 VISIT_CLOSED`.
 
 ## Mã lỗi
 
@@ -84,6 +100,7 @@ Chỉ bác sĩ phụ trách lượt khám mới xem được. `previousVisits` l
 | `VISIT_DOCTOR_PROFILE_NOT_FOUND` | 403 | Tài khoản `DOCTOR` chưa gắn với hồ sơ bác sĩ |
 | `VISIT_CLOSED` | 409 | Lượt khám đã `COMPLETED` hoặc `CANCELLED` |
 | `VISIT_VERSION_CONFLICT` | 409 | `version` cũ hơn bản đã lưu |
+| `VISIT_UNSETTLED` | 409 | Đóng hồ sơ khi bệnh nhân còn phải trả (`outcome = DUE`) |
 | `INVALID_VITAL_SIGNS` | 400 | Huyết áp tâm trương không nhỏ hơn tâm thu |
 
 Thiếu `version` hoặc giá trị ngoài khoảng trả `400` với danh sách trường lỗi. Chưa đăng nhập `401`; sai vai trò `403 FORBIDDEN`.

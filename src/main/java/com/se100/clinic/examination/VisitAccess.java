@@ -30,6 +30,20 @@ class VisitAccess {
     return requireOwned(visit, doctorId);
   }
 
+  /**
+   * Like {@link #requireOwned(UUID, Long)}, with the visit row locked until the transaction ends.
+   */
+  MedicalVisit requireOwnedForUpdate(UUID visitPublicId, Long doctorId) {
+    MedicalVisit visit =
+        visits
+            .findForUpdateByPublicId(visitPublicId)
+            .orElseThrow(
+                () ->
+                    new NotFoundException(
+                        ExaminationErrorCode.VISIT_NOT_FOUND, "Không tìm thấy lượt khám"));
+    return requireOwned(visit, doctorId);
+  }
+
   /** The visit with this internal id, if it belongs to the doctor. */
   MedicalVisit requireOwned(Long visitId, Long doctorId) {
     return requireOwned(get(visitId), doctorId);

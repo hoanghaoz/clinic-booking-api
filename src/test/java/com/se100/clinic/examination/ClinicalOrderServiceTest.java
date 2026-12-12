@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -78,7 +79,11 @@ class ClinicalOrderServiceTest {
     visit.setAppointmentId(30L);
     visit.setPrimaryDoctorId(primaryDoctorId);
     visit.setStatus(status);
-    when(visits.findByPublicId(visit.getPublicId())).thenReturn(Optional.of(visit));
+    // Ordering one more service locks the visit row, every other call reads it: a test uses one.
+    lenient().when(visits.findByPublicId(visit.getPublicId())).thenReturn(Optional.of(visit));
+    lenient()
+        .when(visits.findForUpdateByPublicId(visit.getPublicId()))
+        .thenReturn(Optional.of(visit));
     return visit;
   }
 

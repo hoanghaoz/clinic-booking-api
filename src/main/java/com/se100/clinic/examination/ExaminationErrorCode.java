@@ -16,6 +16,9 @@ enum ExaminationErrorCode implements ErrorCode {
   VISIT_VERSION_CONFLICT(HttpStatus.CONFLICT),
   INVALID_VITAL_SIGNS(HttpStatus.BAD_REQUEST),
 
+  /** The visit cannot be closed while the patient still owes money (EXAM-09). */
+  VISIT_UNSETTLED(HttpStatus.CONFLICT),
+
   // ---- orders (EXAM-04) ----
   ORDER_ITEM_NOT_FOUND(HttpStatus.NOT_FOUND),
   /** The catalog item was switched off, so it cannot be ordered any more. */
