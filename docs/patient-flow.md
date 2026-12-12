@@ -3,6 +3,8 @@
 Mô tả luồng bệnh nhân từ lúc đăng ký đến sau khi khám, theo `docs/de-tai.md` và các entity/enum
 trong code (`appointment`, `examination`, `payment`, `violation`, `notification`, `company`).
 Đây là thiết kế dự kiến, không phải mô tả hành vi đã chạy: xem mục "Trạng thái triển khai" ở cuối.
+Luồng đặt lịch và khám bệnh theo **code đang chạy** (kèm tên class và endpoint) nằm ở
+[`sequence-diagrams.md`](sequence-diagrams.md).
 
 ## 1. Tổng quan luồng
 

@@ -10,6 +10,9 @@ nhánh) — xem mô tả nghiệp vụ đầy đủ ở [`docs/de-tai.md`](docs/
   module" bên dưới).
 - Lý do các lựa chọn kỹ thuật và việc để dành làm sau (Modulith, JWT...):
   [`docs/setup/DECISIONS.md`](docs/setup/DECISIONS.md).
+- **Luồng đặt lịch và khám bệnh** (sequence diagram theo code đang chạy):
+  [`docs/sequence-diagrams.md`](docs/sequence-diagrams.md), tóm tắt ở mục
+  [Luồng nghiệp vụ chính](#luồng-nghiệp-vụ-chính).
 - Người mới học Java/Spring (từ nền C#/NestJS) nên đọc
   [`docs/JAVA_FOR_NESTJS_DEVS.md`](docs/JAVA_FOR_NESTJS_DEVS.md) trước.
 - **Quy ước API chung với FE** (dạng response, phân trang/lọc/sắp xếp, mã lỗi) — bắt buộc đọc
@@ -22,6 +25,7 @@ nhánh) — xem mô tả nghiệp vụ đầy đủ ở [`docs/de-tai.md`](docs/
 - [Danh sách lệnh hay dùng](#danh-sách-lệnh-hay-dùng)
 - [Kiến trúc & quy tắc module](#kiến-trúc--quy-tắc-module)
 - [Bảng module](#bảng-module)
+- [Luồng nghiệp vụ chính](#luồng-nghiệp-vụ-chính)
 - [Cách thêm 1 module mới](#cách-thêm-1-module-mới)
 - [Quy ước API (tóm tắt)](#quy-ước-api-tóm-tắt)
 - [Commit & branch convention](#commit--branch-convention)
@@ -52,12 +56,17 @@ nhánh) — xem mô tả nghiệp vụ đầy đủ ở [`docs/de-tai.md`](docs/
    > phải đưa cùng giá trị đó cho app: `export DB_PORT=5433` trước khi `bootRun`, hoặc đặt
    > Environment variables trong Run Configuration của IntelliJ.
 
-3. **Bật Postgres + Mailpit:**
+3. **Bật Postgres + Mailpit + RabbitMQ:**
    ```bash
-   docker compose up -d
+   docker compose up -d postgres mailpit message-queue
    ```
    - Postgres: `localhost:5432` (user/pass mặc định: `clinic`/`clinic`, DB `clinic_booking`).
    - Mailpit Web UI (xem email "đã gửi"): http://localhost:8025
+   - RabbitMQ: AMQP `localhost:5672`, Web UI http://localhost:15672 (`clinic`/`clinic`). Thông
+     báo xác nhận lịch đi qua RabbitMQ (xem
+     [sơ đồ outbox](docs/sequence-diagrams.md#5-gửi-thông-báo-xác-nhận-qua-outbox)).
+   - Phải nêu tên 3 service: `docker compose up -d` không kèm tên còn build và chạy thêm container
+     `clinic-api` ở cổng 8080, trùng với `./gradlew bootRun`.
    - Cổng 5432 đã bị chiếm (vd. máy đang có Postgres khác)? Xem
      [Xử lý sự cố thường gặp](#xử-lý-sự-cố-thường-gặp).
 
@@ -91,8 +100,8 @@ nhánh) — xem mô tả nghiệp vụ đầy đủ ở [`docs/de-tai.md`](docs/
 | `./gradlew checkstyleMain checkstyleTest` | Xem cảnh báo style (không fail build) |
 | `./gradlew jacocoTestReport` | Sinh report coverage tại `build/reports/jacoco/test/html` |
 | `./gradlew installGitHooks` | Cài lại Git hooks bằng tay nếu cần |
-| `docker compose up -d` | Bật Postgres + Mailpit |
-| `docker compose down` | Tắt Postgres + Mailpit (giữ lại data, xem `-v` để xoá luôn data) |
+| `docker compose up -d postgres mailpit message-queue` | Bật Postgres + Mailpit + RabbitMQ (hạ tầng cho `bootRun`) |
+| `docker compose down` | Tắt các container (giữ lại data, xem `-v` để xoá luôn data) |
 | `scripts/db/generate-ddl.sh` | Sinh DDL nháp từ entity ra `build/schema/generated-ddl.sql` (cần Docker, không đụng DB dev) — xem [quy ước migration](docs/conventions/database-migrations.md) |
 | `scripts/db/verify-migrations.sh` | Chạy toàn bộ migration trên DB trống + kiểm tra entity khớp schema — chạy trước khi mở PR có đổi entity/migration |
 
@@ -104,13 +113,13 @@ bên trong PHẲNG (không chia sub-package theo layer kiểu `controller/`, `se
 
 ```
 com.se100.clinic
-├── booking/
-│   ├── BookingController.java    ← package-private
-│   ├── BookingService.java       ← PUBLIC (API duy nhất cho module khác gọi)
-│   ├── BookingRepository.java    ← package-private
-│   ├── Appointment.java          ← entity, package-private
-│   ├── BookingDtos.java          ← record DTO, public nếu module khác cần
-│   └── AppointmentCancelled.java ← domain event, public
+├── appointment/
+│   ├── AppointmentBookingController.java ← package-private
+│   ├── AppointmentBookingService.java    ← PUBLIC (API duy nhất cho module khác gọi)
+│   ├── AppointmentRepository.java        ← package-private
+│   ├── Appointment.java                  ← entity, package-private
+│   ├── BookingDtos.java                  ← record DTO, public nếu module khác cần
+│   └── AppointmentCancelled.java         ← domain event, public
 ├── doctor/    ← MODULE MẪU, xem chi tiết bên dưới
 ├── shared/    ← ApiResult/PageParams, exception + ErrorCode, audit entity, Role — module khác
 │                được import trực tiếp
@@ -153,23 +162,97 @@ class ModularityTests {
 
 ## Bảng module
 
+Tên package là cột đầu. Chi tiết endpoint cho FE nằm ở [`docs/FE-guide/`](docs/FE-guide/README.md).
+
 | Module | Nghiệp vụ | Trạng thái |
 |---|---|---|
-| `identity` (`auth`) | Tài khoản, Role, phân quyền, JWT | Có đăng nhập BCrypt + access JWT và kiểm tra tài khoản/role hiện tại; chưa có đăng ký, refresh token và quản trị tài khoản |
+| `auth` | Tài khoản, vai trò, đăng ký, đăng nhập, access JWT, refresh token xoay vòng (cookie httpOnly), đăng xuất | Chạy được. Chưa có màn quản trị tài khoản |
+| `patient` | Hồ sơ bệnh nhân, thẻ điện tử, tra cứu SĐT/CCCD, tiền sử bệnh, hạng bệnh nhân | Chạy được, xem [`patients.md`](docs/FE-guide/patients.md). Mã hóa CCCD chưa làm |
+| `doctor` | Chuyên khoa, bác sĩ | Chạy được. Module mẫu cho cấu trúc controller/service/repository/DTO/test |
+| `employee` | Nhân viên y tế, phân công cơ sở | Dùng nội bộ (`StaffService`) cho quầy tiếp đón và phòng chức năng. Chưa có API quản trị riêng |
 | `facility` | Cơ sở, phòng chức năng | [API quản lý cơ sở và phòng](docs/facility-api.md) |
-| `catalog` | Gói khám/Dịch vụ/Hạng mục (GoiKham/DichVu/HangMucKham), có versioning | Chưa tạo |
-| **`doctor`** | Chuyên khoa/Bác sĩ (ChuyenKhoa/BacSi) | **Đầy đủ — module mẫu (Specialty CRUD + phân trang/lọc/sắp xếp + mã lỗi riêng)** |
-| `schedule` | Lịch làm việc, ca, sức chứa slot | Đã triển khai SCH-01–SCH-05, FR-23/24 và lịch/danh sách khám FR-50; xem [schedule API](docs/schedule-api.md) |
-| `patient` | Bệnh nhân, thẻ điện tử, tiền sử bệnh | Chưa tạo |
-| `booking` (`appointment`) | Đặt lịch, Phiếu đặt lịch (QR), hủy/đổi, Waitlist | [API tìm giờ, tạo lịch và phiếu QR](docs/booking-api.md) (BOOK-01–04). Giữ/nhả/đổi slot dùng service nội bộ |
-| `reception` | Tiếp nhận, Phiếu tiếp nhận, phân luồng | [API tiếp nhận và phân luồng bệnh nhân](docs/reception-api.md) (REC-01–04) |
-| `examination` | Khám, chỉ định phát sinh, kết quả CLS, Phiếu kết quả, đơn thuốc | Chưa tạo |
-| `billing` | Tạm ứng, quyết toán, hoàn tiền, hóa đơn | Chưa tạo |
-| `violation` | No-show, mã vi phạm, khóa đặt lịch | Chưa tạo |
-| `company` | Doanh nghiệp, hợp đồng, nhập danh sách khám và xếp lịch HR | [CORP-01/02/03 và PAT-06](docs/company-api.md) |
-| `notification` | Email + in-app (KHÔNG dùng Zalo/SMS) | Chưa tạo |
-| `reporting` | Báo cáo thống kê (chỉ đọc) | Chưa tạo |
-| `shared` | Response wrapper, phân trang, exception/mã lỗi, audit base entity, kiểu dùng chung | **Đầy đủ — nền tảng** |
+| `catalog` | Hạng mục y tế, gói khám có phiên bản | Chạy được, xem [`catalog.md`](docs/FE-guide/catalog.md) |
+| `schedule` | Lịch làm việc, ca, slot, tìm giờ trống, hàng đợi bác sĩ | [Schedule API](docs/schedule-api.md) |
+| `appointment` | Đặt lịch online và tại quầy, phiếu QR, giữ chỗ khi chờ cọc, hủy, đổi lịch, vắng hẹn | [API đặt lịch](docs/booking-api.md), [quản lý lịch hẹn](docs/appointment-management-api.md). Chưa có danh sách chờ |
+| `reception` | Tra cứu, tiếp nhận, phiếu khám, phân luồng phòng | [API tiếp nhận](docs/reception-api.md) |
+| `examination` | Khám, chỉ định phát sinh, kết quả cận lâm sàng, phiếu kết quả, đơn thuốc, bệnh nhân xem kết quả | [API khám bệnh](docs/examination-api.md), [`examinations.md`](docs/FE-guide/examinations.md). Lượt khám chưa tự chuyển `COMPLETED` |
+| `payment` | Tiền cọc qua VNPAY (trang thanh toán, IPN, hỏi lại kết quả, hoàn tiền), hóa đơn | [`payments.md`](docs/FE-guide/payments.md). Chưa chạy thử với sandbox VNPAY. Chưa có thanh toán chi phí khám, quyết toán |
+| `violation` | Vắng hẹn, vi phạm chuẩn bị, khóa đặt lịch online | Ghi vi phạm và khóa có code. [Quản lý vi phạm](docs/violation-management-api.md). Job quét vắng hẹn cuối ngày mới là khung |
+| `company` | Doanh nghiệp, hợp đồng, nhập danh sách khám, xếp lịch HR | [Company API](docs/company-api.md) |
+| `notification` | Email + in-app (không dùng Zalo/SMS), hộp thư của bệnh nhân | Chạy được. Mới gửi xác nhận lịch, thẻ sắp hết hạn, khóa đặt lịch |
+| `outbox` | Ghi message cùng transaction rồi gửi sang RabbitMQ, thử lại khi lỗi | Dùng cho thông báo xác nhận lịch |
+| `assistant` | Trợ lý AI hỏi đáp và gợi ý giờ trống | [`assistant.md`](docs/FE-guide/assistant.md). Chưa chạy với AI thật |
+| `metric` | Đếm job lỗi, backlog outbox và hoàn tiền cho Prometheus | Cấu hình ở [`monitoring/`](monitoring/) |
+| `shared` | Response wrapper, phân trang, exception/mã lỗi, audit base entity, kiểu dùng chung | **Đầy đủ, nền tảng** |
+
+Chưa có module `reporting` (báo cáo thống kê).
+
+## Luồng nghiệp vụ chính
+
+Hai sơ đồ dưới đây là bản rút gọn. Bản đầy đủ gồm hủy/đổi lịch, hết hạn giữ chỗ, outbox, tiếp nhận
+và kết quả khám nằm ở [`docs/sequence-diagrams.md`](docs/sequence-diagrams.md).
+
+### Đặt lịch online và trả cọc
+
+Tiền cọc chỉ bật khi `DEPOSIT_PERCENT` lớn hơn 0. Mặc định là 0 nên lịch `CONFIRMED` ngay.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor BN as Bệnh nhân (FE)
+    participant BK as appointment
+    participant SC as schedule
+    participant PY as payment
+    participant VN as VNPAY
+    participant OB as outbox
+
+    BN->>BK: GET /appointments/availability
+    BK->>SC: Ca OPEN và khung giờ còn trống
+    BK-->>BN: Danh sách giờ trống, giá
+    BN->>BK: POST /appointments
+    BK->>SC: Khóa ca, kiểm tra ràng buộc
+    BK->>BK: Giữ slot (unique index chặn trùng)
+    alt Có tiền cọc
+        BK-->>BN: 201 Ticket, status HELD, holdExpiresAt
+        BN->>PY: POST /payments/vnpay
+        PY-->>BN: paymentUrl
+        BN->>VN: Thanh toán
+        VN->>PY: IPN có chữ ký
+        PY->>BK: confirmPaidHold: HELD thành CONFIRMED
+        BK->>OB: Ghi message xác nhận lịch
+        Note over BK: Quá hạn mà chưa trả cọc: job chuyển EXPIRED và nhả slot
+    else Không cần cọc
+        BK->>OB: Ghi message xác nhận lịch
+        BK-->>BN: 201 Ticket, status CONFIRMED, mã QR
+    end
+```
+
+### Tiếp nhận và khám bệnh
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor LT as Nhân viên quầy
+    actor BS as Bác sĩ
+    actor BN as Bệnh nhân
+    participant RC as reception
+    participant EX as examination
+
+    LT->>RC: GET /receptions/lookup (quét QR, SĐT hoặc CCCD)
+    LT->>RC: POST /receptions
+    RC->>RC: Lịch CONFIRMED thành CHECKED_IN, tạo phiếu khám WAITING, phân luồng phòng
+    BS->>EX: GET /medical-visits/my-queue
+    BS->>EX: POST /medical-visits/{id}/start (IN_PROGRESS)
+    BS->>EX: PUT /{id}/examination (triệu chứng, chẩn đoán, sinh hiệu)
+    opt Cần chỉ định thêm
+        BS->>EX: POST /{id}/orders (ghi phí vào hóa đơn nháp)
+    end
+    EX->>EX: Phòng chức năng nhập kết quả, bác sĩ duyệt (DRAFT thành VERIFIED)
+    BS->>EX: POST /{id}/summary/issue (công bố kết quả, RELEASED)
+    BS->>EX: POST /{id}/prescription/issue
+    BN->>EX: GET /medical-visits/me/{id}
+    EX-->>BN: Kết quả, phiếu kết luận, đơn thuốc đã công bố
+```
 
 ## Cách thêm 1 module mới
 
@@ -263,7 +346,8 @@ Cấu hình đầy đủ: [`lefthook.yml`](lefthook.yml), script hỗ trợ ở
   `data.accessToken`, `data.tokenType=Bearer`, `data.expiresIn=1800`. Tài khoản hiện có phải
   lưu mật khẩu BCrypt. Gửi `Authorization: Bearer <accessToken>` khi gọi API. Server kiểm tra
   chữ ký HS256, issuer, audience, hạn token và trạng thái/role hiện tại trong DB mỗi request.
-  Chưa có đăng ký/refresh token; token hết hạn cần đăng nhập lại. Xem [hướng dẫn schedule](docs/schedule-api.md).
+  Có `POST /auth/register`, `/auth/refresh` (refresh token xoay vòng, lưu cookie httpOnly) và
+  `/auth/logout`. Xem [hướng dẫn schedule](docs/schedule-api.md).
 
 - **Dữ liệu nhạy cảm** (CCCD/hộ chiếu, tiền sử bệnh, kết quả khám): KHÔNG log ở bất kỳ tầng
   nào, KHÔNG trả trong response lỗi (`GlobalExceptionHandler` chỉ trả message chung cho lỗi
@@ -335,12 +419,13 @@ Add branch protection rule cho `main`, bật:
 
 Những vấn đề kiến trúc CHƯA chốt, cả nhóm cần bàn khi triển khai module liên quan:
 
-1. **Tích hợp nghiệp vụ booking:** cơ chế đồng thời đã dùng khóa ghi trên ca và unique index
-   `appointment_slots(slot_id) WHERE released_at IS NULL`. Booking phải dùng
-   `ScheduleService.lockForBookingChange` trước khi tạo/hủy lịch hẹn, rồi gọi
-   `AppointmentReservationService.reserve/release` trong cùng transaction. Khi đổi ca/giờ,
-   `move` tự khóa cả hai ca theo thứ tự ID; không khóa riêng một ca trước khi gọi. Cần hoàn thiện
-   các quy tắc bệnh nhân, thanh toán, QR, lịch sử và waitlist tại module booking.
+1. **Đồng thời khi đặt lịch:** đã chốt và chạy. Booking khóa ca bằng
+   `ScheduleService.lockForBooking` rồi gọi `AppointmentReservationService.reserve/release/move`
+   trong cùng transaction, unique index `appointment_slots(slot_id) WHERE released_at IS NULL` chặn
+   trùng slot. Khi đổi ca/giờ, `move` tự khóa cả hai ca theo thứ tự ID, không khóa riêng một ca
+   trước khi gọi. Còn mở: danh sách chờ (waitlist), tự chuyển lượt khám và lịch hẹn sang
+   `COMPLETED`, thanh toán chi phí khám và xuất hóa đơn. Xem
+   [mục chưa nối vào luồng](docs/sequence-diagrams.md#9-chưa-nối-vào-luồng).
 2. **Mã hoá CCCD/hộ chiếu** (module `patient`): xem đề xuất sơ bộ ở mục
    [Bảo mật](#bảo-mật) — cần quyết định thuật toán, nơi lưu khoá, và có cần tra cứu theo
    CCCD hay không (ảnh hưởng cách thiết kế cột hash).
