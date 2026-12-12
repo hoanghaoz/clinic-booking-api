@@ -21,6 +21,7 @@ import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -38,6 +39,8 @@ public class AuthService {
   private final UserRepository userRepository;
   private final RefreshTokenRepository refreshTokenRepository;
   private final JwtTokenService tokens;
+  private final ApplicationEventPublisher events;
+  private final OtpStore otpStore;
   private final long refreshLifetimeSeconds;
   private final BCryptPasswordEncoder passwords = new BCryptPasswordEncoder();
   private final SecureRandom secureRandom = new SecureRandom();
@@ -48,6 +51,8 @@ public class AuthService {
       UserRepository userRepository,
       RefreshTokenRepository refreshTokenRepository,
       JwtTokenService tokens,
+      ApplicationEventPublisher events,
+      OtpStore otpStore,
       @Value("${app.security.jwt.refresh-lifetime-seconds:604800}") long refreshLifetimeSeconds) {
     if (refreshLifetimeSeconds < MIN_REFRESH_LIFETIME_SECONDS
         || refreshLifetimeSeconds > MAX_REFRESH_LIFETIME_SECONDS) {
@@ -57,14 +62,24 @@ public class AuthService {
     this.userRepository = userRepository;
     this.refreshTokenRepository = refreshTokenRepository;
     this.tokens = tokens;
+    this.events = events;
+    this.otpStore = otpStore;
     this.refreshLifetimeSeconds = refreshLifetimeSeconds;
   }
 
   AuthService(
       UserRepository userRepository,
       RefreshTokenRepository refreshTokenRepository,
-      JwtTokenService tokens) {
-    this(userRepository, refreshTokenRepository, tokens, DEFAULT_REFRESH_LIFETIME_SECONDS);
+      JwtTokenService tokens,
+      ApplicationEventPublisher events,
+      OtpStore otpStore) {
+    this(
+        userRepository,
+        refreshTokenRepository,
+        tokens,
+        events,
+        otpStore,
+        DEFAULT_REFRESH_LIFETIME_SECONDS);
   }
 
   @Transactional
@@ -80,12 +95,9 @@ public class AuthService {
     }
 
     String rawPassword = request.password();
-    if (rawPassword == null || rawPassword.isBlank()) {
-      violations.add(new FieldViolation("password", "Mật khẩu không được để trống"));
-    } else if (rawPassword.length() < 8 || rawPassword.length() > BCRYPT_MAX_BYTES) {
-      violations.add(new FieldViolation("password", "Mật khẩu phải từ 8 đến 72 ký tự"));
-    } else if (rawPassword.getBytes(StandardCharsets.UTF_8).length > BCRYPT_MAX_BYTES) {
-      violations.add(new FieldViolation("password", "Mật khẩu không được vượt quá 72 byte UTF-8"));
+    String passwordProblem = passwordProblem(rawPassword);
+    if (passwordProblem != null) {
+      violations.add(new FieldViolation("password", passwordProblem));
     }
 
     UserRole resolvedRole = request.role() == null ? UserRole.PATIENT : request.role();
@@ -135,7 +147,11 @@ public class AuthService {
     user.setStatus(UserStatus.ACTIVE);
 
     try {
-      return AuthDtos.RegisterResponse.from(userRepository.saveAndFlush(user));
+      User saved = userRepository.saveAndFlush(user);
+      // The first code is sent on its own; a resend right after must wait out the cooldown.
+      otpStore.tryAcquireCooldown(saved.getId(), OtpPurpose.EMAIL_VERIFICATION);
+      requestCode(saved, OtpPurpose.EMAIL_VERIFICATION);
+      return AuthDtos.RegisterResponse.from(saved);
     } catch (DataIntegrityViolationException e) {
       if (DbErrors.isUniqueViolation(e)) {
         String constraint = DbErrors.constraintName(e);
@@ -165,7 +181,107 @@ public class AuthService {
     if (!valid || user == null || user.getStatus() != UserStatus.ACTIVE) {
       throw invalidCredentials();
     }
+    // Checked only after the password matched, so it says nothing about accounts to strangers.
+    if (user.getEmailVerifiedAt() == null) {
+      throw new BusinessException(
+          AuthErrorCode.EMAIL_NOT_VERIFIED, "Email chưa được xác minh, vui lòng nhập mã đã gửi");
+    }
     return issueSession(user, Instant.now());
+  }
+
+  /** Confirms the email with the code from the mail. A wrong, expired or used code is one error. */
+  @Transactional
+  public void verifyEmail(AuthDtos.VerifyEmailRequest request) {
+    User user = findActiveByEmail(request.email());
+    if (user == null
+        || !otpStore.verifyAndConsume(
+            user.getId(), OtpPurpose.EMAIL_VERIFICATION, request.code())) {
+      throw invalidOtp();
+    }
+    if (user.getEmailVerifiedAt() == null) {
+      user.setEmailVerifiedAt(Instant.now());
+      userRepository.save(user);
+    }
+  }
+
+  /**
+   * Sends a new verification code. Always completes quietly: an unknown email, an already verified
+   * account and a request inside the cooldown look the same to the caller.
+   */
+  public void resendVerification(AuthDtos.ResendVerificationRequest request) {
+    User user = findActiveByEmail(request.email());
+    if (user != null
+        && user.getEmailVerifiedAt() == null
+        && otpStore.tryAcquireCooldown(user.getId(), OtpPurpose.EMAIL_VERIFICATION)) {
+      requestCode(user, OtpPurpose.EMAIL_VERIFICATION);
+    }
+  }
+
+  /** Sends a password reset code. Same quiet behaviour as {@link #resendVerification}. */
+  public void forgotPassword(AuthDtos.ForgotPasswordRequest request) {
+    User user = findActiveByEmail(request.email());
+    if (user != null && otpStore.tryAcquireCooldown(user.getId(), OtpPurpose.PASSWORD_RESET)) {
+      requestCode(user, OtpPurpose.PASSWORD_RESET);
+    }
+  }
+
+  /**
+   * Sets a new password after the emailed code is confirmed and ends every session of the account.
+   * Proving the code also proves the user reads this mailbox, so an unverified email becomes
+   * verified. The user is not logged in; they sign in with the new password.
+   */
+  @Transactional
+  public void resetPassword(AuthDtos.ResetPasswordRequest request) {
+    // Checked before the code is used, so a too weak password does not burn a valid code.
+    String passwordProblem = passwordProblem(request.newPassword());
+    if (passwordProblem != null) {
+      throw new BusinessException(
+          CommonErrorCode.VALIDATION_ERROR,
+          "Dữ liệu gửi lên không hợp lệ",
+          List.of(new FieldViolation("newPassword", passwordProblem)));
+    }
+    User user = findActiveByEmail(request.email());
+    if (user == null
+        || !otpStore.verifyAndConsume(user.getId(), OtpPurpose.PASSWORD_RESET, request.code())) {
+      throw invalidOtp();
+    }
+    Instant now = Instant.now();
+    user.setPasswordHashed(passwords.encode(request.newPassword()));
+    if (user.getEmailVerifiedAt() == null) {
+      user.setEmailVerifiedAt(now);
+    }
+    userRepository.save(user);
+    refreshTokenRepository.revokeAllActiveByUserId(user.getId(), now);
+  }
+
+  /** What is wrong with a new password, in Vietnamese for the user, or null when it is fine. */
+  private static String passwordProblem(String rawPassword) {
+    if (rawPassword == null || rawPassword.isBlank()) {
+      return "Mật khẩu không được để trống";
+    }
+    if (rawPassword.length() < 8 || rawPassword.length() > BCRYPT_MAX_BYTES) {
+      return "Mật khẩu phải từ 8 đến 72 ký tự";
+    }
+    if (rawPassword.getBytes(StandardCharsets.UTF_8).length > BCRYPT_MAX_BYTES) {
+      return "Mật khẩu không được vượt quá 72 byte UTF-8";
+    }
+    return null;
+  }
+
+  private void requestCode(User user, OtpPurpose purpose) {
+    events.publishEvent(new OtpRequested(user.getId(), user.getEmail(), purpose));
+  }
+
+  /** The single ACTIVE account with this email, or null. */
+  private User findActiveByEmail(String email) {
+    if (email == null) {
+      return null;
+    }
+    List<User> matches =
+        userRepository.findAllByEmailIgnoreCase(email.trim().toLowerCase(Locale.ROOT));
+    return matches.size() == 1 && matches.getFirst().getStatus() == UserStatus.ACTIVE
+        ? matches.getFirst()
+        : null;
   }
 
   /**
@@ -275,6 +391,10 @@ public class AuthService {
   private static BusinessException invalidCredentials() {
     return new BusinessException(
         AuthErrorCode.INVALID_CREDENTIALS, "Thông tin đăng nhập không hợp lệ");
+  }
+
+  private static BusinessException invalidOtp() {
+    return new BusinessException(AuthErrorCode.INVALID_OTP, "Mã không hợp lệ hoặc đã hết hạn");
   }
 
   private static BusinessException invalidRefreshToken() {

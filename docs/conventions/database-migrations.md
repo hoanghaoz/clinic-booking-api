@@ -155,9 +155,11 @@ hưởng gì tới entity.
   Insert ID không tồn tại → lỗi `violates foreign key constraint "fk_..."`.
 - `created_at`, `updated_at`, và các cột có default (`status`...) **không cần ghi**:
   ```sql
-  insert into users (public_id, username, email, password_hashed, role)
-  values (gen_random_uuid(), 'admin', 'admin@clinic.local', '<bcrypt-hash>', 'ADMIN');
+  insert into users (public_id, username, email, password_hashed, role, email_verified_at)
+  values (gen_random_uuid(), 'admin', 'admin@clinic.local', '<bcrypt-hash>', 'ADMIN', now());
   ```
+  Tài khoản tạo bằng SQL phải có `email_verified_at`, nếu không `POST /auth/login` trả
+  403 `EMAIL_NOT_VERIFIED`.
 - `updated_at` **không** tự cập nhật khi `update` bằng SQL tay (chỉ app — JPA auditing — làm
   việc đó). Cần thì tự ghi `updated_at = now()`.
 

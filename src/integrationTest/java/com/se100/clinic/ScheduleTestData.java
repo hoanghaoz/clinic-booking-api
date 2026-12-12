@@ -62,8 +62,8 @@ public record ScheduleTestData(
   public static long user(JdbcTemplate jdbc, String username, String password, String role) {
     return jdbc.queryForObject(
         """
-        insert into users (public_id, username, email, password_hashed, role, status)
-        values (?, ?, ?, ?, ?, 'ACTIVE') returning id
+        insert into users (public_id, username, email, password_hashed, role, status, email_verified_at)
+        values (?, ?, ?, ?, ?, 'ACTIVE', now()) returning id
         """,
         Long.class,
         UUID.randomUUID(),

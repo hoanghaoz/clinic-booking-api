@@ -83,10 +83,78 @@ class AuthController {
       description = "INVALID_CREDENTIALS — thông tin đăng nhập không hợp lệ",
       content =
           @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.ERROR_SCHEMA)))
+  @ApiResponse(
+      responseCode = "403",
+      description =
+          "EMAIL_NOT_VERIFIED — mật khẩu đúng nhưng email chưa xác minh; dùng /verify-email"
+              + " hoặc /resend-verification",
+      content =
+          @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.ERROR_SCHEMA)))
   ResponseEntity<ApiResult<AuthDtos.TokenResponse>> login(
       @Valid @RequestBody AuthDtos.LoginRequest request) {
     AuthDtos.IssuedSession session = service.login(request);
     return respondWithSession(session);
+  }
+
+  @PostMapping("/verify-email")
+  @Operation(
+      summary = "Xác minh email bằng mã 6 chữ số",
+      description =
+          "Mã gửi qua email khi đăng ký, có hiệu lực 10 phút và chỉ dùng một lần."
+              + " Nhập sai 5 lần thì mã bị hủy, cần gửi lại mã.")
+  @ApiResponse(responseCode = "204", description = "Đã xác minh, KHÔNG có body")
+  @ApiResponse(
+      responseCode = "400",
+      description = "INVALID_OTP — mã sai, hết hạn hoặc đã dùng; hoặc dữ liệu gửi lên không hợp lệ",
+      content =
+          @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.ERROR_SCHEMA)))
+  ResponseEntity<Void> verifyEmail(@Valid @RequestBody AuthDtos.VerifyEmailRequest request) {
+    service.verifyEmail(request);
+    return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
+  }
+
+  @PostMapping("/resend-verification")
+  @Operation(
+      summary = "Gửi lại mã xác minh email",
+      description =
+          "Luôn trả 204 dù email có tồn tại hay không, đã xác minh hay chưa. Mỗi tài khoản chỉ được"
+              + " gửi 1 lần mỗi 60 giây; yêu cầu trong thời gian chờ bị bỏ qua. FE tự đếm ngược 60 giây.")
+  @ApiResponse(responseCode = "204", description = "Đã nhận yêu cầu, KHÔNG có body")
+  ResponseEntity<Void> resendVerification(
+      @Valid @RequestBody AuthDtos.ResendVerificationRequest request) {
+    service.resendVerification(request);
+    return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
+  }
+
+  @PostMapping("/forgot-password")
+  @Operation(
+      summary = "Quên mật khẩu: gửi mã đặt lại mật khẩu qua email",
+      description =
+          "Luôn trả 204 dù email có tồn tại hay không. Mỗi tài khoản chỉ được gửi 1 lần mỗi 60 giây;"
+              + " yêu cầu trong thời gian chờ bị bỏ qua. FE tự đếm ngược 60 giây.")
+  @ApiResponse(responseCode = "204", description = "Đã nhận yêu cầu, KHÔNG có body")
+  ResponseEntity<Void> forgotPassword(@Valid @RequestBody AuthDtos.ForgotPasswordRequest request) {
+    service.forgotPassword(request);
+    return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
+  }
+
+  @PostMapping("/reset-password")
+  @Operation(
+      summary = "Đặt lại mật khẩu bằng mã gửi qua email",
+      description =
+          "Mã có hiệu lực 10 phút, dùng một lần, nhập sai 5 lần thì bị hủy. Thành công thì mọi"
+              + " phiên đăng nhập cũ bị thu hồi và email được tính là đã xác minh. Không tự đăng nhập:"
+              + " FE chuyển người dùng về trang đăng nhập.")
+  @ApiResponse(responseCode = "204", description = "Đã đổi mật khẩu, KHÔNG có body")
+  @ApiResponse(
+      responseCode = "400",
+      description =
+          "INVALID_OTP — mã sai, hết hạn hoặc đã dùng; hoặc VALIDATION_ERROR — mật khẩu mới không hợp lệ",
+      content =
+          @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.ERROR_SCHEMA)))
+  ResponseEntity<Void> resetPassword(@Valid @RequestBody AuthDtos.ResetPasswordRequest request) {
+    service.resetPassword(request);
+    return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
   }
 
   @PostMapping("/refresh")
