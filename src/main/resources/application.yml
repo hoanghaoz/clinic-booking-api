@@ -16,6 +16,13 @@ spring:
     time-zone: ${app.timezone}
 
   task:
+    execution:
+      # Small and bounded: used for sending emails off the request thread.
+      thread-name-prefix: async-
+      pool:
+        core-size: 2
+        max-size: 4
+        queue-capacity: 100
     scheduling:
       pool:
         # The default single thread would let one slow job delay all the others.
