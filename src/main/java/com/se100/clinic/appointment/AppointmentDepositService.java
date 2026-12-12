@@ -163,6 +163,17 @@ public class AppointmentDepositService {
     return appointments.findPublicId(appointmentId, patientId);
   }
 
+  /** The price fixed when the appointment was booked; it does not change with the price list. */
+  @Transactional(readOnly = true)
+  public BigDecimal bookedPrice(Long appointmentId) {
+    return appointments
+        .findPriceSnapshot(appointmentId)
+        .orElseThrow(
+            () ->
+                new NotFoundException(
+                    ReservationErrorCode.APPOINTMENT_NOT_FOUND, "Không tìm thấy lịch hẹn"));
+  }
+
   /**
    * @param price the booked price
    * @param depositRequired the whole deposit, including anything already paid
