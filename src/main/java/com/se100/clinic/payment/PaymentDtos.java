@@ -2,7 +2,12 @@ package com.se100.clinic.payment;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.se100.clinic.payment.SettlementDtos.Outcome;
+import com.se100.clinic.payment.enums.InvoiceItemType;
+import com.se100.clinic.payment.enums.InvoiceKind;
+import com.se100.clinic.payment.enums.InvoiceStatus;
+import com.se100.clinic.payment.enums.PaymentKind;
 import com.se100.clinic.payment.enums.PaymentMethod;
+import com.se100.clinic.payment.enums.RefundReason;
 import com.se100.clinic.payment.enums.TransactionStatus;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotNull;
@@ -92,4 +97,55 @@ public final class PaymentDtos {
   public record OverpaymentRefundView(
       @Schema(description = "Tổng số tiền đã ghi hoàn") BigDecimal amount,
       List<RefundedPart> parts) {}
+
+  @Schema(requiredProperties = {"invoices", "payments", "refunds"})
+  public record Ledger(
+      @Schema(description = "Hóa đơn của lịch hẹn: hóa đơn chính rồi các hóa đơn điều chỉnh")
+          List<LedgerInvoice> invoices,
+      @Schema(description = "Mọi lần thu, kể cả chưa thành công") List<LedgerPayment> payments,
+      @Schema(description = "Mọi lần hoàn, kể cả đang chờ hoặc thất bại")
+          List<LedgerRefund> refunds) {}
+
+  @Schema(requiredProperties = {"publicId", "code", "kind", "status", "totalAmount", "lines"})
+  public record LedgerInvoice(
+      UUID publicId,
+      String code,
+      InvoiceKind kind,
+      @Schema(description = "Mã hóa đơn được điều chỉnh, null khi là hóa đơn chính")
+          String adjustsInvoiceCode,
+      @Schema(description = "DRAFT chưa phát hành, ISSUED đã phát hành và không sửa nữa")
+          InvoiceStatus status,
+      BigDecimal totalAmount,
+      Instant issuedAt,
+      List<LedgerLine> lines) {}
+
+  @Schema(requiredProperties = {"type", "description", "quantity", "unitPrice", "lineTotal"})
+  public record LedgerLine(
+      InvoiceItemType type,
+      String description,
+      BigDecimal quantity,
+      BigDecimal unitPrice,
+      BigDecimal lineTotal,
+      @Schema(description = "Dòng đã hủy, không tính vào số phải trả") boolean voided) {}
+
+  @Schema(requiredProperties = {"publicId", "receiptCode", "invoiceCode", "kind", "method"})
+  public record LedgerPayment(
+      UUID publicId,
+      String receiptCode,
+      String invoiceCode,
+      PaymentKind kind,
+      PaymentMethod method,
+      BigDecimal amount,
+      TransactionStatus status,
+      Instant paidAt) {}
+
+  @Schema(requiredProperties = {"publicId", "code", "receiptCode", "reason", "amount"})
+  public record LedgerRefund(
+      UUID publicId,
+      String code,
+      @Schema(description = "Phiếu thu của khoản được hoàn") String receiptCode,
+      RefundReason reason,
+      BigDecimal amount,
+      TransactionStatus status,
+      Instant refundedAt) {}
 }

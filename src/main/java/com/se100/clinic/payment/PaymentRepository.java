@@ -106,4 +106,13 @@ interface PaymentRepository extends JpaRepository<Payment, Long> {
       order by case when p.provider = 'VNPAY' then 0 else 1 end, p.id
       """)
   List<RefundablePayment> receivedWithReturned(Long appointmentId);
+
+  /** Every payment of an appointment whatever its status, oldest first. */
+  @Query(
+      """
+      select p from Payment p join fetch p.invoice i
+      where i.appointmentId = :appointmentId
+      order by p.id
+      """)
+  List<Payment> findAllOfAppointment(Long appointmentId);
 }

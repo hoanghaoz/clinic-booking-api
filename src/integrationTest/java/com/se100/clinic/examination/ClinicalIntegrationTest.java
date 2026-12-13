@@ -887,6 +887,15 @@ class ClinicalIntegrationTest extends AbstractIntegrationTest {
     assertThat(
             count(
                 """
+                select count(*) from invoices i join medical_visits mv
+                  on mv.appointment_id = i.appointment_id
+                where mv.public_id = ?::uuid and i.status = 'ISSUED' and i.issued_at is not null
+                """,
+                visit))
+        .isEqualTo(1);
+    assertThat(
+            count(
+                """
                 select count(*) from appointment_histories h
                 join medical_visits mv on mv.appointment_id = h.appointment_id
                 where mv.public_id = ?::uuid and h.action = 'COMPLETED'
