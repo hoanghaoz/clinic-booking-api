@@ -16,6 +16,7 @@ import jakarta.persistence.EntityManager;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -173,6 +174,30 @@ public class AppointmentDepositService {
                 new NotFoundException(
                     ReservationErrorCode.APPOINTMENT_NOT_FOUND, "Không tìm thấy lịch hẹn"));
   }
+
+  /**
+   * Finds the appointment a patient names by its code, for staff at the desk. The code is matched
+   * without regard to case or surrounding spaces. Nothing is locked: take the lock with {@link
+   * #lockForSettlement} before changing anything.
+   */
+  @Transactional(readOnly = true)
+  public CounterAppointment findForCounter(String code) {
+    Appointment appointment =
+        code == null
+            ? null
+            : appointments.findByCode(code.strip().toUpperCase(Locale.ROOT)).orElse(null);
+    if (appointment == null) {
+      throw new NotFoundException(
+          ReservationErrorCode.APPOINTMENT_NOT_FOUND, "Không tìm thấy lịch hẹn");
+    }
+    Long clinicId = scheduleService.getById(appointment.getScheduleId()).clinicId();
+    return new CounterAppointment(appointment.getId(), clinicId, appointment.getStatus());
+  }
+
+  /**
+   * @param clinicId the clinic the appointment is booked at
+   */
+  public record CounterAppointment(Long id, Long clinicId, AppointmentStatus status) {}
 
   /**
    * @param price the booked price

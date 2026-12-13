@@ -72,6 +72,9 @@ interface AppointmentRepository extends JpaRepository<Appointment, Long> {
 
   Optional<Appointment> findByPublicId(UUID publicId);
 
+  /** Found by the code the patient is given, which is stored in upper case. */
+  Optional<Appointment> findByCode(String code);
+
   Optional<Appointment> findByPublicIdAndPatientId(UUID publicId, Long patientId);
 
   Optional<Appointment> findByQrTokenHash(String qrTokenHash);
