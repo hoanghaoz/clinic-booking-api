@@ -3,15 +3,12 @@ package com.se100.clinic.payment;
 import com.se100.clinic.appointment.AppointmentDepositService;
 import com.se100.clinic.appointment.AppointmentDepositService.CounterAppointment;
 import com.se100.clinic.appointment.enums.AppointmentStatus;
-import com.se100.clinic.employee.StaffService;
 import com.se100.clinic.payment.PaymentDtos.CounterSettlement;
 import com.se100.clinic.payment.PaymentDtos.OverpaymentRefundView;
 import com.se100.clinic.payment.PaymentDtos.RefundedPart;
 import com.se100.clinic.payment.SettlementDtos.Settlement;
 import com.se100.clinic.payment.enums.RefundReason;
 import com.se100.clinic.payment.enums.TransactionStatus;
-import com.se100.clinic.shared.error.BusinessException;
-import com.se100.clinic.shared.error.CommonErrorCode;
 import com.se100.clinic.shared.error.ConflictException;
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -33,7 +30,7 @@ class OverpaymentRefundService {
 
   private final SettlementService settlements;
   private final AppointmentDepositService appointments;
-  private final StaffService staff;
+  private final DeskAccess desk;
   private final PaymentRepository payments;
   private final RefundQueue refundQueue;
 
@@ -52,7 +49,7 @@ class OverpaymentRefundService {
   @Transactional(readOnly = true)
   CounterSettlement settlementOf(String appointmentCode, UUID userPublicId) {
     CounterAppointment appointment = appointments.findForCounter(appointmentCode);
-    requireStaffAt(userPublicId, appointment.clinicId());
+    desk.requireStaffAt(userPublicId, appointment.clinicId());
     return view(settlements.settle(appointment.id()));
   }
 
@@ -63,7 +60,7 @@ class OverpaymentRefundService {
   @Transactional
   OverpaymentRefundView refundOverpayment(String appointmentCode, UUID userPublicId) {
     CounterAppointment appointment = appointments.findForCounter(appointmentCode);
-    Long staffId = requireStaffAt(userPublicId, appointment.clinicId());
+    Long staffId = desk.requireStaffAt(userPublicId, appointment.clinicId());
     // Until the visit is closed the doctor can still order services, and the fees would eat into
     // what was handed back. A completed appointment never goes back, so this read needs no lock.
     if (appointment.status() != AppointmentStatus.COMPLETED) {
@@ -110,14 +107,5 @@ class OverpaymentRefundService {
       throw new IllegalStateException("Overpayment is larger than what can be refunded");
     }
     return new OverpaymentRefundView(total, parts);
-  }
-
-  private Long requireStaffAt(UUID userPublicId, Long clinicId) {
-    return staff
-        .findWorkingStaffIdAssignedToClinic(userPublicId, clinicId)
-        .orElseThrow(
-            () ->
-                new BusinessException(
-                    CommonErrorCode.FORBIDDEN, "Bạn không được phân công tại cơ sở này"));
   }
 }

@@ -3,6 +3,7 @@ package com.se100.clinic.payment;
 import com.se100.clinic.payment.enums.TransactionStatus;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
@@ -93,4 +94,13 @@ interface RefundRepository extends JpaRepository<Refund, Long> {
       where r.id = :id and r.status = 'PENDING'
       """)
   int settle(Long id, TransactionStatus status, Instant refundedAt, String note);
+
+  /** Every refund taken off a payment of an appointment, oldest first. */
+  @Query(
+      """
+      select r from Refund r join fetch r.payment p join fetch p.invoice i
+      where i.appointmentId = :appointmentId
+      order by r.id
+      """)
+  List<Refund> findAllOfAppointment(Long appointmentId);
 }
