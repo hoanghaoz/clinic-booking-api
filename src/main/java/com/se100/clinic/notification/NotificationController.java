@@ -3,6 +3,8 @@ package com.se100.clinic.notification;
 import com.se100.clinic.auth.AuthenticatedUserService;
 import com.se100.clinic.notification.NotificationDtos.MarkAllReadResponse;
 import com.se100.clinic.notification.NotificationDtos.NotificationResponse;
+import com.se100.clinic.notification.NotificationDtos.PreferenceResponse;
+import com.se100.clinic.notification.NotificationDtos.PreferenceUpdateRequest;
 import com.se100.clinic.notification.NotificationDtos.UnreadCountResponse;
 import com.se100.clinic.shared.PageParams;
 import com.se100.clinic.shared.api.ApiDocs;
@@ -15,6 +17,7 @@ import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import java.util.List;
 import java.util.UUID;
 import org.springdoc.core.annotations.ParameterObject;
@@ -23,6 +26,8 @@ import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -35,10 +40,15 @@ import org.springframework.web.bind.annotation.RestController;
 class NotificationController {
 
   private final NotificationInboxService inbox;
+  private final NotificationPreferenceService preferenceService;
   private final AuthenticatedUserService users;
 
-  NotificationController(NotificationInboxService inbox, AuthenticatedUserService users) {
+  NotificationController(
+      NotificationInboxService inbox,
+      NotificationPreferenceService preferenceService,
+      AuthenticatedUserService users) {
     this.inbox = inbox;
+    this.preferenceService = preferenceService;
     this.users = users;
   }
 
@@ -62,6 +72,31 @@ class NotificationController {
   @Operation(summary = "Số thông báo chưa đọc của tôi")
   ApiResult<UnreadCountResponse> unreadCount(Authentication authentication) {
     return ApiResult.of(inbox.countUnread(userId(authentication)));
+  }
+
+  @GetMapping("/preferences")
+  @Operation(
+      summary = "Tùy chọn nhận thông báo của tôi",
+      description =
+          "Mỗi loại thông báo hệ thống theo từng kênh (IN_APP, EMAIL). Chưa chỉnh thì mọi kênh đều"
+              + " bật. Thông báo về lịch hẹn, thanh toán, kết quả khám... luôn được gửi nên không"
+              + " có trong danh sách.")
+  ApiResult<List<PreferenceResponse>> preferences(Authentication authentication) {
+    return ApiResult.of(preferenceService.list(userId(authentication)));
+  }
+
+  @PutMapping("/preferences")
+  @Operation(
+      summary = "Bật/tắt nhận thông báo theo loại và kênh",
+      description = "Chỉ cần gửi các cặp muốn đổi. Trả về toàn bộ tùy chọn sau khi đổi.")
+  @ApiResponse(
+      responseCode = "400",
+      description = "VALIDATION_ERROR hoặc NOTIFICATION_TYPE_NOT_MUTABLE",
+      content =
+          @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.ERROR_SCHEMA)))
+  ApiResult<List<PreferenceResponse>> updatePreferences(
+      Authentication authentication, @Valid @RequestBody PreferenceUpdateRequest request) {
+    return ApiResult.of(preferenceService.update(userId(authentication), request.preferences()));
   }
 
   @PostMapping("/{publicId}/read")
