@@ -4,22 +4,32 @@ import com.se100.clinic.appointment.enums.AppointmentAction;
 import com.se100.clinic.appointment.enums.AppointmentActor;
 import com.se100.clinic.appointment.enums.AppointmentStatus;
 import com.se100.clinic.appointment.enums.WaitlistStatus;
+import com.se100.clinic.config.RabbitMQConfig;
+import com.se100.clinic.doctor.DoctorSchedulingService;
+import com.se100.clinic.facility.FacilitySchedulingService;
+import com.se100.clinic.notification.dtos.AppointmentConfirmedMessage;
+import com.se100.clinic.outbox.OutboxService;
 import com.se100.clinic.patient.PatientBookingService;
+import com.se100.clinic.schedule.ScheduleService;
 import com.se100.clinic.shared.error.ConflictException;
 import com.se100.clinic.shared.error.NotFoundException;
 import jakarta.persistence.EntityManager;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /** What the payment module may ask about an appointment's deposit. */
 @Service
+@Slf4j
 @RequiredArgsConstructor
 public class AppointmentDepositService {
   private final AppointmentRepository appointments;
@@ -28,6 +38,24 @@ public class AppointmentDepositService {
   private final EntityManager entityManager;
   private final BookingProperties properties;
   private final Clock clock;
+  private final RabbitTemplate rabbitTemplate;
+  private final DoctorSchedulingService doctorSchedulingService;
+  private final FacilitySchedulingService facilitySchedulingService;
+  private final ScheduleService scheduleService;
+  private final OutboxService outboxService;
+
+  /** The latest moment a deposit may be paid; null when the appointment takes none. */
+  private static Instant payBefore(Appointment appointment) {
+    Instant holdExpiresAt = appointment.getHoldExpiresAt();
+    Instant startAt = appointment.getStartAt();
+    return switch (appointment.getStatus()) {
+      // Rescheduling keeps the hold deadline, which can then fall after the new start.
+      case HELD ->
+          holdExpiresAt == null || holdExpiresAt.isBefore(startAt) ? holdExpiresAt : startAt;
+      case CONFIRMED -> startAt;
+      default -> null;
+    };
+  }
 
   /** True when online bookings are asked to pay a deposit. */
   public boolean depositsEnabled() {
@@ -104,6 +132,19 @@ public class AppointmentDepositService {
     entityManager.persist(history);
     waitlists.transitionOfferedByAppointmentId(
         appointmentId, WaitlistStatus.BOOKED, clock.instant());
+    var schedule = scheduleService.getById(appointment.getScheduleId());
+    var doctorName = doctorSchedulingService.name(schedule.doctorId());
+    var clinicName = facilitySchedulingService.clinicName(schedule.clinicId());
+    outboxService.createOutboxMessage(
+        AppointmentConfirmedMessage.of(
+            appointment.getPatientId(),
+            appointment.getCode(),
+            appointment.getStartAt(),
+            doctorName,
+            clinicName,
+            appointment.getPreparationSnapshot()),
+        RabbitMQConfig.EXCHANGE,
+        RabbitMQConfig.APPOINTMENT_CONFIRMED_ROUTING_KEY);
   }
 
   /**
@@ -121,24 +162,46 @@ public class AppointmentDepositService {
             appointment.getId());
   }
 
-  /** The latest moment a deposit may be paid; null when the appointment takes none. */
-  private static Instant payBefore(Appointment appointment) {
-    Instant holdExpiresAt = appointment.getHoldExpiresAt();
-    Instant startAt = appointment.getStartAt();
-    return switch (appointment.getStatus()) {
-      // Rescheduling keeps the hold deadline, which can then fall after the new start.
-      case HELD ->
-          holdExpiresAt == null || holdExpiresAt.isBefore(startAt) ? holdExpiresAt : startAt;
-      case CONFIRMED -> startAt;
-      default -> null;
-    };
-  }
-
   /** The public id of an appointment, empty when it is not this patient's. */
   @Transactional(readOnly = true)
   public Optional<UUID> publicIdForPatient(Long appointmentId, Long patientId) {
     return appointments.findPublicId(appointmentId, patientId);
   }
+
+  /** The price fixed when the appointment was booked; it does not change with the price list. */
+  @Transactional(readOnly = true)
+  public BigDecimal bookedPrice(Long appointmentId) {
+    return appointments
+        .findPriceSnapshot(appointmentId)
+        .orElseThrow(
+            () ->
+                new NotFoundException(
+                    ReservationErrorCode.APPOINTMENT_NOT_FOUND, "Không tìm thấy lịch hẹn"));
+  }
+
+  /**
+   * Finds the appointment a patient names by its code, for staff at the desk. The code is matched
+   * without regard to case or surrounding spaces. Nothing is locked: take the lock with {@link
+   * #lockForSettlement} before changing anything.
+   */
+  @Transactional(readOnly = true)
+  public CounterAppointment findForCounter(String code) {
+    Appointment appointment =
+        code == null
+            ? null
+            : appointments.findByCode(code.strip().toUpperCase(Locale.ROOT)).orElse(null);
+    if (appointment == null) {
+      throw new NotFoundException(
+          ReservationErrorCode.APPOINTMENT_NOT_FOUND, "Không tìm thấy lịch hẹn");
+    }
+    Long clinicId = scheduleService.getById(appointment.getScheduleId()).clinicId();
+    return new CounterAppointment(appointment.getId(), clinicId, appointment.getStatus());
+  }
+
+  /**
+   * @param clinicId the clinic the appointment is booked at
+   */
+  public record CounterAppointment(Long id, Long clinicId, AppointmentStatus status) {}
 
   /**
    * @param price the booked price

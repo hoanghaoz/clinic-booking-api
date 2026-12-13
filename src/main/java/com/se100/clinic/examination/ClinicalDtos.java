@@ -102,7 +102,8 @@ public final class ClinicalDtos {
       MedicalOrderStatus status,
       BigDecimal unitPrice,
       Instant orderedAt,
-      OrderResult result) {}
+      OrderResult result,
+      String deferredReason) {}
 
   // ---- summary (EXAM-06) ---------------------------------------------------------------------
 

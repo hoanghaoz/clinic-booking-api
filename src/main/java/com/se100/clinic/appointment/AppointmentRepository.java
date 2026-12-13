@@ -1,6 +1,7 @@
 package com.se100.clinic.appointment;
 
 import jakarta.persistence.LockModeType;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -65,7 +66,14 @@ interface AppointmentRepository extends JpaRepository<Appointment, Long> {
   @Query("select a.publicId from Appointment a where a.id = :id and a.patientId = :patientId")
   Optional<UUID> findPublicId(Long id, Long patientId);
 
+  /** The price fixed when the appointment was booked. */
+  @Query("select a.priceSnapshot from Appointment a where a.id = :id")
+  Optional<BigDecimal> findPriceSnapshot(Long id);
+
   Optional<Appointment> findByPublicId(UUID publicId);
+
+  /** Found by the code the patient is given, which is stored in upper case. */
+  Optional<Appointment> findByCode(String code);
 
   Optional<Appointment> findByPublicIdAndPatientId(UUID publicId, Long patientId);
 

@@ -204,6 +204,15 @@ public class MedicalPackageService {
                 Collectors.mapping(PackageSpecialityId::getSpecialtyId, Collectors.toList())));
   }
 
+  /** Items of each version, keyed by version id, read with one query for the whole page. */
+  private Map<Long, List<PackageVersionItem>> itemsByVersion(List<PackageVersion> versions) {
+    if (versions.isEmpty()) {
+      return Map.of();
+    }
+    return packageVersionItemRepository.findAllByPackageVersionIn(versions).stream()
+        .collect(Collectors.groupingBy(row -> row.getPackageVersion().getId()));
+  }
+
   /** {@code null} -> v1.0; v1.0 -> v1.1; ... v1.10 -> v2.0. */
   static String nextVersion(String lastVersion) {
     if (lastVersion == null) {
@@ -246,12 +255,14 @@ public class MedicalPackageService {
     Map<Long, List<Long>> specialtyIds =
         specialtyIdsByPackage(
             versions.getContent().stream().map(PackageVersion::getMedicalPackage).toList());
+    Map<Long, List<PackageVersionItem>> items = itemsByVersion(versions.getContent());
     return versions.map(
         version ->
             MedicalPackageResponseDto.from(
                 version.getMedicalPackage(),
                 version,
-                specialtyIds.getOrDefault(version.getMedicalPackage().getId(), List.of())));
+                specialtyIds.getOrDefault(version.getMedicalPackage().getId(), List.of()),
+                items.getOrDefault(version.getId(), List.of())));
   }
 
   /** The package with its current version and that version's items. */
@@ -410,9 +421,11 @@ public class MedicalPackageService {
         catalogBookingService.replacePackageSpecialties(
             medicalPackage.getPublicId(), dto.specialtyIds());
 
-    packageVersionItemRepository.saveAll(
-        toVersionItems(packageVersion, dto.medicalItems().items(), itemsById));
-    return MedicalPackageResponseDto.from(medicalPackage, packageVersion, specialtyIds);
+    List<PackageVersionItem> versionItems =
+        toVersionItems(packageVersion, dto.medicalItems().items(), itemsById);
+    packageVersionItemRepository.saveAll(versionItems);
+    return MedicalPackageResponseDto.from(
+        medicalPackage, packageVersion, specialtyIds, versionItems);
   }
 
   @Transactional
@@ -444,7 +457,8 @@ public class MedicalPackageService {
         medicalPackage,
         newVersion,
         specialtyIdsByPackage(List.of(medicalPackage))
-            .getOrDefault(medicalPackage.getId(), List.of()));
+            .getOrDefault(medicalPackage.getId(), List.of()),
+        versionItems);
   }
 
   /**

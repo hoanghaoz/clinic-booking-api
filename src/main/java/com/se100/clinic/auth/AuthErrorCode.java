@@ -7,7 +7,9 @@ public enum AuthErrorCode implements ErrorCode {
   INVALID_CREDENTIALS(HttpStatus.UNAUTHORIZED),
   INVALID_REFRESH_TOKEN(HttpStatus.UNAUTHORIZED),
   EMAIL_EXISTS(HttpStatus.CONFLICT),
-  USERNAME_EXISTS(HttpStatus.CONFLICT);
+  USERNAME_EXISTS(HttpStatus.CONFLICT),
+  EMAIL_NOT_VERIFIED(HttpStatus.FORBIDDEN),
+  INVALID_OTP(HttpStatus.BAD_REQUEST);
 
   private final HttpStatus status;
 

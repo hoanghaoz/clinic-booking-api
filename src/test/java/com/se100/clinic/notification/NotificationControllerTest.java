@@ -9,14 +9,19 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.se100.clinic.auth.AuthenticatedUserService;
 import com.se100.clinic.notification.NotificationDtos.MarkAllReadResponse;
 import com.se100.clinic.notification.NotificationDtos.NotificationResponse;
+import com.se100.clinic.notification.NotificationDtos.PreferenceItem;
+import com.se100.clinic.notification.NotificationDtos.PreferenceResponse;
 import com.se100.clinic.notification.NotificationDtos.UnreadCountResponse;
+import com.se100.clinic.notification.enums.NotificationChannel;
 import com.se100.clinic.notification.enums.NotificationType;
+import com.se100.clinic.shared.error.BusinessException;
 import com.se100.clinic.shared.error.GlobalExceptionHandler;
 import com.se100.clinic.shared.error.NotFoundException;
 import java.time.Instant;
@@ -33,6 +38,7 @@ import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
+import org.springframework.http.MediaType;
 import org.springframework.security.authentication.TestingAuthenticationToken;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -48,6 +54,7 @@ class NotificationControllerTest {
       new TestingAuthenticationToken("patient", "n/a", "ROLE_PATIENT");
 
   @Mock private NotificationInboxService service;
+  @Mock private NotificationPreferenceService preferences;
   @Mock private AuthenticatedUserService users;
 
   private MockMvc mockMvc;
@@ -56,7 +63,7 @@ class NotificationControllerTest {
   void setUp() {
     lenient().when(users.userIdForPrincipal("patient")).thenReturn(Optional.of(USER_ID));
     mockMvc =
-        MockMvcBuilders.standaloneSetup(new NotificationController(service, users))
+        MockMvcBuilders.standaloneSetup(new NotificationController(service, preferences, users))
             .setControllerAdvice(new GlobalExceptionHandler())
             .build();
   }
@@ -164,5 +171,91 @@ class NotificationControllerTest {
         .perform(post(BASE + "/read-all").principal(AUTH))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.data.updated").value(2));
+  }
+
+  @Test
+  void preferences_shouldReturnEveryConfigurablePair() throws Exception {
+    when(preferences.list(USER_ID))
+        .thenReturn(
+            List.of(
+                new PreferenceResponse(NotificationType.SYSTEM, NotificationChannel.IN_APP, true),
+                new PreferenceResponse(NotificationType.SYSTEM, NotificationChannel.EMAIL, false)));
+
+    mockMvc
+        .perform(get(BASE + "/preferences").principal(AUTH))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data[0].type").value("SYSTEM"))
+        .andExpect(jsonPath("$.data[0].channel").value("IN_APP"))
+        .andExpect(jsonPath("$.data[0].enabled").value(true))
+        .andExpect(jsonPath("$.data[1].enabled").value(false));
+  }
+
+  @Test
+  void updatePreferences_shouldPassItemsOfCurrentUserToService() throws Exception {
+    when(preferences.update(eq(USER_ID), any()))
+        .thenReturn(
+            List.of(
+                new PreferenceResponse(NotificationType.SYSTEM, NotificationChannel.EMAIL, false)));
+
+    mockMvc
+        .perform(
+            put(BASE + "/preferences")
+                .principal(AUTH)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    """
+                    {"preferences":[{"type":"SYSTEM","channel":"EMAIL","enabled":false}]}
+                    """))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data[0].enabled").value(false));
+
+    verify(preferences)
+        .update(
+            USER_ID,
+            List.of(new PreferenceItem(NotificationType.SYSTEM, NotificationChannel.EMAIL, false)));
+  }
+
+  @Test
+  void updatePreferences_shouldReturn400_whenBodyHasNoItems() throws Exception {
+    mockMvc
+        .perform(
+            put(BASE + "/preferences")
+                .principal(AUTH)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"preferences\":[]}"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+    verifyNoInteractions(preferences);
+  }
+
+  @Test
+  void updatePreferences_shouldReturn400_whenItemMissesEnabled() throws Exception {
+    mockMvc
+        .perform(
+            put(BASE + "/preferences")
+                .principal(AUTH)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"preferences\":[{\"type\":\"SYSTEM\",\"channel\":\"EMAIL\"}]}"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+  }
+
+  @Test
+  void updatePreferences_shouldReturn400_whenTypeCannotBeMuted() throws Exception {
+    when(preferences.update(eq(USER_ID), any()))
+        .thenThrow(
+            new BusinessException(
+                NotificationErrorCode.NOTIFICATION_TYPE_NOT_MUTABLE, "Không thể tắt"));
+
+    mockMvc
+        .perform(
+            put(BASE + "/preferences")
+                .principal(AUTH)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    "{\"preferences\":[{\"type\":\"APPOINTMENT_CONFIRMED\","
+                        + "\"channel\":\"EMAIL\",\"enabled\":false}]}"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("NOTIFICATION_TYPE_NOT_MUTABLE"));
   }
 }

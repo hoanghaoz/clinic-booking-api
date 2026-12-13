@@ -156,6 +156,12 @@ class MedicalVisit extends BaseAuditEntity {
     }
   }
 
+  /** The visit ends: its record becomes read-only. */
+  void complete(Instant now) {
+    status = MedicalVisitStatus.COMPLETED;
+    completedAt = now;
+  }
+
   void recordExamination(
       String symptoms,
       String clinicalNotes,

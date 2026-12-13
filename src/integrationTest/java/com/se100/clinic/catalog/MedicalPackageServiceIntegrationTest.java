@@ -183,6 +183,25 @@ class MedicalPackageServiceIntegrationTest extends AbstractIntegrationTest {
   }
 
   @Test
+  void list_shouldReturnTheItemsOfTheCurrentVersion() {
+    String tag = tag();
+    MedicalPackageResponseDto created = newPackage("A" + tag, PackageStatus.OPENING);
+
+    var listed =
+        medicalPackageService
+            .list(
+                new MedicalPackageSearchRequestDto(
+                    created.code(), null, null, null, null, null, null, null, null),
+                PageRequest.of(0, 5))
+            .getContent();
+
+    assertThat(listed).hasSize(1);
+    assertThat(listed.getFirst().medicalItems())
+        .isNotEmpty()
+        .isEqualTo(medicalPackageService.getMedicalPackage(created.publicId()).medicalItems());
+  }
+
+  @Test
   void list_shouldReturnOneRowPerPackage_usingCurrentVersionOnly() {
     String tag = tag();
     MedicalPackageResponseDto rolledOver = newPackage("A" + tag, PackageStatus.OPENING);

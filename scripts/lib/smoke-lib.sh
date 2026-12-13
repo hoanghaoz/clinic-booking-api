@@ -79,9 +79,9 @@ seed_base() {
   psql_q "create extension if not exists pgcrypto" >/dev/null 2>&1
   DOCTOR_USER="smoke_doctor_$SUFFIX"
   for acc in "smoke_admin:ADMIN" "$DOCTOR_USER:DOCTOR"; do
-    psql_q "insert into users (created_at, updated_at, public_id, username, email, password_hashed, role, status)
+    psql_q "insert into users (created_at, updated_at, public_id, username, email, password_hashed, role, status, email_verified_at)
             values (now(), now(), gen_random_uuid(), '${acc%%:*}', '${acc%%:*}@example.com',
-                    crypt('$PASSWORD', gen_salt('bf', 10)), '${acc##*:}', 'ACTIVE')
+                    crypt('$PASSWORD', gen_salt('bf', 10)), '${acc##*:}', 'ACTIVE', now())
             on conflict (username) do update set password_hashed = excluded.password_hashed" >/dev/null
   done
   psql_q "insert into clinics (created_at, updated_at, public_id, phone_number, code, name, address, status)
@@ -98,8 +98,8 @@ seed_base() {
 
 # Helpers shared by the edge/module scripts.
 mkuser() { # mkuser USERNAME ROLE STATUS
-  psql_q "insert into users (created_at, updated_at, public_id, username, email, password_hashed, role, status)
-          values (now(), now(), gen_random_uuid(), '$1', '$1@example.com', crypt('$PASSWORD', gen_salt('bf', 10)), '$2', '$3')
+  psql_q "insert into users (created_at, updated_at, public_id, username, email, password_hashed, role, status, email_verified_at)
+          values (now(), now(), gen_random_uuid(), '$1', '$1@example.com', crypt('$PASSWORD', gen_salt('bf', 10)), '$2', '$3', now())
           on conflict (username) do update set password_hashed = excluded.password_hashed, status = '$3'" >/dev/null
   psql_q "select id from users where username = '$1'"
 }

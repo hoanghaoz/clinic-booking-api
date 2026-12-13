@@ -21,9 +21,16 @@ logging:
     com.se100.clinic: info
 
 app:
+  security:
+    otp:
+      # Fixed value so tests that turn JWT on need no extra setup.
+      pepper: test-only-otp-pepper-0123456789abcdef
   assistant:
     # Off unless a test points a provider at a fake server.
     providers: ""
+  outbox:
+    # Tests run the worker themselves.
+    cron: "-"
   booking:
     # Tests run the job themselves.
     hold-expiry-cron: "-"

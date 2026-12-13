@@ -17,9 +17,9 @@ create extension if not exists pgcrypto;
 
 -- Accounts -----------------------------------------------------------------------------------
 
-insert into users (public_id, username, email, password_hashed, role, status)
+insert into users (public_id, username, email, password_hashed, role, status, email_verified_at)
 select gen_random_uuid(), v.username, v.username || '@example.com',
-       crypt(:'demo_password', gen_salt('bf', 10)), v.role, 'ACTIVE'
+       crypt(:'demo_password', gen_salt('bf', 10)), v.role, 'ACTIVE', now()
 from (values
   ('demo_admin', 'ADMIN'),
   ('demo_bs01', 'DOCTOR'), ('demo_bs02', 'DOCTOR'), ('demo_bs03', 'DOCTOR'),

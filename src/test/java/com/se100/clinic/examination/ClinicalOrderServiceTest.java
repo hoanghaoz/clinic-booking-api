@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -29,6 +30,7 @@ import com.se100.clinic.examination.enums.MedicalVisitStatus;
 import com.se100.clinic.payment.InvoiceChargeService;
 import com.se100.clinic.shared.error.BusinessException;
 import com.se100.clinic.shared.error.ErrorCode;
+import com.se100.clinic.violation.PatientViolationService;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
@@ -55,6 +57,7 @@ class ClinicalOrderServiceTest {
   @Mock private ExaminationReadRepository reads;
   @Mock private ClinicalRepository clinical;
   @Mock private InvoiceChargeService charges;
+  @Mock private PatientViolationService violations;
 
   private ClinicalOrderService service;
 
@@ -66,7 +69,8 @@ class ClinicalOrderServiceTest {
             clinical,
             reads,
             charges,
-            Clock.fixed(NOW, ZoneId.of("Asia/Ho_Chi_Minh")));
+            Clock.fixed(NOW, ZoneId.of("Asia/Ho_Chi_Minh")),
+            violations);
   }
 
   private MedicalVisit visit(MedicalVisitStatus status, Long primaryDoctorId) {
@@ -75,7 +79,11 @@ class ClinicalOrderServiceTest {
     visit.setAppointmentId(30L);
     visit.setPrimaryDoctorId(primaryDoctorId);
     visit.setStatus(status);
-    when(visits.findByPublicId(visit.getPublicId())).thenReturn(Optional.of(visit));
+    // Ordering one more service locks the visit row, every other call reads it: a test uses one.
+    lenient().when(visits.findByPublicId(visit.getPublicId())).thenReturn(Optional.of(visit));
+    lenient()
+        .when(visits.findForUpdateByPublicId(visit.getPublicId()))
+        .thenReturn(Optional.of(visit));
     return visit;
   }
 
@@ -93,7 +101,8 @@ class ClinicalOrderServiceTest {
         MedicalOrderStatus.COMPLETED,
         new BigDecimal("250000"),
         NOW,
-        result);
+        result,
+        null);
   }
 
   private static void assertFailsWith(ErrorCode expected, ThrowingCallable call) {

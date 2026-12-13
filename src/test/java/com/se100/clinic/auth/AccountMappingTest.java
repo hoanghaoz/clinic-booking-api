@@ -72,11 +72,17 @@ class AccountMappingTest {
             "email",
             "username",
             "password_hashed",
+            "email_verified_at",
             "role",
             "status",
             "created_at",
             "updated_at");
-    assertThat(users.getColumns()).allMatch(column -> !column.isNullable());
+    assertThat(users.getColumns())
+        .filteredOn(column -> !column.getName().equals("email_verified_at"))
+        .allMatch(column -> !column.isNullable());
+    assertThat(column(users, "email_verified_at").isNullable()).isTrue();
+    assertThat(column(users, "email_verified_at").getSqlType(metadata))
+        .matches("timestamptz|timestamp(?:\\(\\d+\\))? with time zone");
     assertThat(column(users, "email").getLength()).isEqualTo(254L);
     assertThat(column(users, "username").getLength()).isEqualTo(100L);
     assertThat(column(users, "password_hashed").getSqlType(metadata)).isEqualTo("text");

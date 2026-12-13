@@ -1,5 +1,6 @@
 package com.se100.clinic.payment;
 
+import com.se100.clinic.payment.enums.InvoiceKind;
 import com.se100.clinic.payment.enums.InvoicePayer;
 import com.se100.clinic.payment.enums.InvoiceStatus;
 import com.se100.clinic.shared.BaseAuditEntity;
@@ -43,6 +44,15 @@ class Invoice extends BaseAuditEntity {
 
   @Column(name = "appointment_id", nullable = false)
   private Long appointmentId;
+
+  @Enumerated(EnumType.STRING)
+  @Column(name = "kind", nullable = false)
+  @ColumnDefault("'STANDARD'")
+  private InvoiceKind kind = InvoiceKind.STANDARD;
+
+  /** The issued invoice this one adjusts; set exactly when {@code kind} is ADJUSTMENT. */
+  @Column(name = "adjusts_invoice_id")
+  private Long adjustsInvoiceId;
 
   @Enumerated(EnumType.STRING)
   @Column(name = "payer", nullable = false)
@@ -90,4 +100,13 @@ class Invoice extends BaseAuditEntity {
 
   @Column(name = "voided_at", columnDefinition = "timestamptz")
   private Instant voidedAt;
+
+  /** Issues a draft. An invoice that was issued or voided is never changed again. */
+  void issue(Instant at) {
+    if (status != InvoiceStatus.DRAFT) {
+      throw new IllegalStateException("Only a draft invoice can be issued, was " + status);
+    }
+    status = InvoiceStatus.ISSUED;
+    issuedAt = at;
+  }
 }

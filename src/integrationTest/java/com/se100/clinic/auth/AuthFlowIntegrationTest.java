@@ -131,6 +131,8 @@ class AuthFlowIntegrationTest extends AbstractIntegrationTest {
                 .getStatusCode()
                 .value())
         .isEqualTo(201);
+    // Email verification has its own test; here the account is simply marked verified.
+    jdbc.update("update users set email_verified_at = now() where email = ?", email);
 
     // 1. Login session 1 (e.g. Device A) and session 2 (e.g. Device B)
     var login1 =

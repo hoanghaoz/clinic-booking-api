@@ -1,6 +1,7 @@
 package com.se100.clinic.payment;
 
 import com.se100.clinic.payment.enums.RefundReason;
+import com.se100.clinic.payment.enums.TransactionStatus;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.util.UUID;
@@ -50,5 +51,28 @@ class RefundQueue {
         amount,
         payment.getProviderReference(),
         reason);
+  }
+
+  /**
+   * Records money handed back at the desk. It is final when written, so no job sends it anywhere.
+   *
+   * @param staffId the staff member who gave the money back
+   */
+  @Transactional(propagation = Propagation.MANDATORY)
+  void addHandedBack(
+      Payment payment, BigDecimal amount, RefundReason reason, String description, Long staffId) {
+    String reference = UUID.randomUUID().toString().replace("-", "");
+    Refund refund = new Refund();
+    refund.setCode("RF-" + reference);
+    refund.setPayment(payment);
+    refund.setReason(reason);
+    refund.setDescription(description);
+    refund.setAmount(amount);
+    refund.setStatus(TransactionStatus.SUCCEEDED);
+    refund.setIdempotencyKey(reference);
+    refund.setProcessedByStaffId(staffId);
+    refund.setRefundedAt(clock.instant());
+    refunds.save(refund);
+    log.info("Refund of {} handed back for payment {}", amount, payment.getReceiptCode());
   }
 }

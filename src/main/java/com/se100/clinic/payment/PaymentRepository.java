@@ -90,4 +90,29 @@ interface PaymentRepository extends JpaRepository<Payment, Long> {
         and p.status = 'SUCCEEDED'
       """)
   BigDecimal receivedDeposit(Long appointmentId);
+
+  /**
+   * The payments of an appointment that arrived, each with the refunds taken off it. Payments that
+   * went through VNPAY come first: their money goes back to the payer's account, the rest is handed
+   * back at the desk.
+   */
+  @Query(
+      """
+      select new com.se100.clinic.payment.RefundablePayment(p,
+        (select coalesce(sum(r.amount), 0) from Refund r
+          where r.payment = p and r.status in ('PENDING', 'SUCCEEDED')))
+      from Payment p
+      where p.invoice.appointmentId = :appointmentId and p.status = 'SUCCEEDED'
+      order by case when p.provider = 'VNPAY' then 0 else 1 end, p.id
+      """)
+  List<RefundablePayment> receivedWithReturned(Long appointmentId);
+
+  /** Every payment of an appointment whatever its status, oldest first. */
+  @Query(
+      """
+      select p from Payment p join fetch p.invoice i
+      where i.appointmentId = :appointmentId
+      order by p.id
+      """)
+  List<Payment> findAllOfAppointment(Long appointmentId);
 }

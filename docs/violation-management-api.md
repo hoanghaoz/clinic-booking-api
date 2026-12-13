@@ -1,0 +1,7 @@
+# VIO-01 đến VIO-04
+
+- Nhân viên đang làm việc và được phân công tại cơ sở của lịch dùng `POST /api/v1/appointments/manage/{id}/no-show`. Chỉ lịch `CONFIRMED` đã đến hoặc qua giờ kết thúc mới được đánh dấu. API trả `code`, `occurrences` và `restrictedUntil` (nếu có). Gọi lại trả 409 và giữ nguyên số vi phạm.
+- Mỗi lần ghi nhận tạo một mã vi phạm và lưu lịch sử chuyển sang `NO_SHOW`. Bộ đếm xét giờ kết thúc của các lịch vắng hẹn chưa thu hồi trong 6 tháng lịch tính đến thời điểm ghi nhận, theo múi giờ phòng khám. Lịch đã kết thúc ngoài khoảng đó vẫn được ghi nhận và không phát sinh hạn khóa. Từ lần thứ 4, mỗi lần phát sinh tạo hạn 3 tháng tính từ lúc ghi nhận và gửi cảnh báo trong ứng dụng cho bệnh nhân có tài khoản.
+- API đặt lịch online dùng kiểm tra hạn hiện có và trả 403 `ONLINE_BOOKING_RESTRICTED` kèm hạn khóa. Khi đến hạn, bệnh nhân được đặt lại tự động. Luồng đặt tại quầy và xếp lịch doanh nghiệp vẫn dùng quy tắc riêng.
+- Bác sĩ phụ trách dùng `POST /api/v1/medical-orders/{orderPublicId}/defer` với `{"reason":"Bệnh nhân chưa nhịn ăn theo hướng dẫn"}`. Lý do bắt buộc, tối đa 500 ký tự. Chỉ thao tác trên lượt khám mở và hạng mục chưa hoàn tất, chưa hủy, chưa có kết quả. Giữ hạng mục gốc ở `DEFERRED`, lưu lý do và thêm vi phạm `PREPARATION_NOT_FOLLOWED` gắn với hạng mục. Gọi lại trên hạng mục đã hoãn giữ nguyên lý do ban đầu. Vi phạm chuẩn bị không tính vào số lần vắng hẹn.
+

@@ -1,6 +1,7 @@
 package com.se100.clinic.payment;
 
 import com.se100.clinic.payment.enums.InvoiceItemType;
+import com.se100.clinic.payment.enums.InvoiceKind;
 import com.se100.clinic.payment.enums.InvoiceStatus;
 import java.math.BigDecimal;
 import java.util.UUID;
@@ -21,10 +22,11 @@ public class InvoiceChargeService {
   private final InvoiceItemRepository invoiceItems;
 
   /**
-   * Adds one ADDITIONAL line for a medical order to the open invoice of the appointment, creating a
-   * DRAFT invoice when there is none (an ISSUED invoice is never changed). Joins the caller's
-   * transaction: when the caller rolls back, the fee goes with it. Calling it twice for the same
-   * order adds nothing the second time, so a retry never charges twice.
+   * Adds one ADDITIONAL line for a medical order to the open invoice of the appointment. When there
+   * is none, it creates a DRAFT: an ADJUSTMENT of the issued invoice if the visit already has one,
+   * otherwise a plain invoice. An ISSUED invoice is never changed. Joins the caller's transaction:
+   * when the caller rolls back, the fee goes with it. Calling it twice for the same order adds
+   * nothing the second time, so a retry never charges twice.
    */
   @Transactional
   public void addAdditionalCharge(
@@ -62,9 +64,28 @@ public class InvoiceChargeService {
     invoice.setCode(
         "HD-" + UUID.randomUUID().toString().replace("-", "").substring(0, 12).toUpperCase());
     invoice.setAppointmentId(appointmentId);
-    invoice.setBuyerNameSnapshot(buyerName);
     invoice.setSubtotal(BigDecimal.ZERO);
     invoice.setTotalAmount(BigDecimal.ZERO);
+
+    Invoice issued =
+        invoices
+            .findFirstByAppointmentIdAndKindAndStatusNotOrderById(
+                appointmentId, InvoiceKind.STANDARD, InvoiceStatus.VOID)
+            .filter(original -> original.getStatus() == InvoiceStatus.ISSUED)
+            .orElse(null);
+    if (issued == null) {
+      invoice.setBuyerNameSnapshot(buyerName);
+    } else {
+      // The buyer is whoever the issued invoice was written to, not who is on the file today.
+      invoice.setKind(InvoiceKind.ADJUSTMENT);
+      invoice.setAdjustsInvoiceId(issued.getId());
+      invoice.setPayer(issued.getPayer());
+      invoice.setCompanyId(issued.getCompanyId());
+      invoice.setContractId(issued.getContractId());
+      invoice.setBuyerNameSnapshot(issued.getBuyerNameSnapshot());
+      invoice.setBuyerAddressSnapshot(issued.getBuyerAddressSnapshot());
+      invoice.setBuyerTaxCodeSnapshot(issued.getBuyerTaxCodeSnapshot());
+    }
     return invoices.save(invoice);
   }
 }

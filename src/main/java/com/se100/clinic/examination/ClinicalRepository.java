@@ -64,7 +64,7 @@ class ClinicalRepository {
       mo.unit_price_snapshot, mo.ordered_at, mo.result_status, mo.result_text,
       mo.result_conclusion, mo.result_values::text as result_values,
       mo.result_files::text as result_files, mo.result_history::text as result_history,
-      mo.performed_at, mo.verified_at, mo.released_at
+      mo.performed_at, mo.verified_at, mo.released_at, mo.deferred_reason
       """;
 
   private final JdbcTemplate jdbc;
@@ -128,6 +128,13 @@ class ClinicalRepository {
         item.instruction(),
         item.price(),
         Timestamp.from(now));
+  }
+
+  void deferOrder(Long orderId, String reason) {
+    jdbc.update(
+        "update medical_orders set status = 'DEFERRED', deferred_reason = ? where id = ?",
+        reason,
+        orderId);
   }
 
   Optional<OrderDetail> orderDetail(Long orderId) {
@@ -388,7 +395,8 @@ class ClinicalRepository {
         MedicalOrderStatus.valueOf(rs.getString("status")),
         rs.getBigDecimal("unit_price_snapshot"),
         instant(rs, "ordered_at"),
-        result);
+        result,
+        rs.getString("deferred_reason"));
   }
 
   private static Instant instant(ResultSet rs, String column) throws SQLException {

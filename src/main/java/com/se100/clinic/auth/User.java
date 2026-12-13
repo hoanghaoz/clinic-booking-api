@@ -11,6 +11,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import java.time.Instant;
 import java.util.UUID;
 import lombok.AccessLevel;
 import lombok.Getter;
@@ -39,6 +40,10 @@ class User extends BaseAuditEntity {
 
   @Column(name = "email", unique = true, nullable = false, length = 254)
   private String email;
+
+  /** When the owner confirmed the email with a one-time code; null while unverified. */
+  @Column(name = "email_verified_at")
+  private Instant emailVerifiedAt;
 
   @Enumerated(EnumType.STRING)
   @Column(name = "status", nullable = false)

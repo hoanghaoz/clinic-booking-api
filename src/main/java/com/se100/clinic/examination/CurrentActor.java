@@ -50,7 +50,7 @@ class CurrentActor {
         .anyMatch(authority -> "ROLE_DOCTOR".equals(authority.getAuthority()));
   }
 
-  private Long userId(Authentication authentication) {
+  Long userId(Authentication authentication) {
     if (authentication == null) {
       throw new BusinessException(CommonErrorCode.AUTH_REQUIRED, "Cần đăng nhập");
     }
