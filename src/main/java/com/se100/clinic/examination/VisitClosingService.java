@@ -3,6 +3,7 @@ package com.se100.clinic.examination;
 import com.se100.clinic.appointment.AppointmentVisitService;
 import com.se100.clinic.examination.ExaminationDtos.CloseResponse;
 import com.se100.clinic.examination.ExaminationDtos.SettlementView;
+import com.se100.clinic.payment.InvoiceIssueService;
 import com.se100.clinic.payment.SettlementDtos.Outcome;
 import com.se100.clinic.payment.SettlementDtos.Settlement;
 import com.se100.clinic.payment.SettlementService;
@@ -28,6 +29,7 @@ public class VisitClosingService {
   private final VisitAccess access;
   private final MedicalVisitRepository visits;
   private final SettlementService settlements;
+  private final InvoiceIssueService invoiceIssuer;
   private final AppointmentVisitService appointments;
   private final Clock clock;
 
@@ -39,9 +41,9 @@ public class VisitClosingService {
   }
 
   /**
-   * Closes the visit and completes its appointment. The visit row is locked first: ordering one
-   * more service takes the same lock, so no fee is added between the settlement check and the
-   * close.
+   * Closes the visit, completes its appointment and issues its invoices. The visit row is locked
+   * first: ordering one more service takes the same lock, so no fee is added between the settlement
+   * check and the close.
    */
   @Transactional
   public CloseResponse close(UUID visitPublicId, Long doctorId) {
@@ -62,6 +64,8 @@ public class VisitClosingService {
     visit.complete(now);
     visits.save(visit);
     appointments.complete(visit.getAppointmentId());
+    // From here the charges are fixed: a later change goes on an adjustment invoice.
+    invoiceIssuer.issueAll(visit.getAppointmentId());
     return new CloseResponse(visit.getStatus(), now, view(settlement));
   }
 

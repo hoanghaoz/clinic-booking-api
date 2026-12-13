@@ -9,6 +9,7 @@ import com.se100.clinic.payment.PaymentDtos.RefundView;
 import com.se100.clinic.payment.PaymentDtos.ReturnView;
 import com.se100.clinic.payment.PaymentDtos.StartedPayment;
 import com.se100.clinic.payment.enums.InvoiceItemType;
+import com.se100.clinic.payment.enums.InvoiceKind;
 import com.se100.clinic.payment.enums.InvoiceStatus;
 import com.se100.clinic.payment.enums.PaymentKind;
 import com.se100.clinic.payment.enums.PaymentMethod;
@@ -147,7 +148,8 @@ class PaymentService {
   /** One invoice per appointment: the caller's lock on the appointment keeps it that way. */
   private Invoice openInvoice(DepositRequest deposit, Long patientId) {
     return invoices
-        .findFirstByAppointmentIdAndStatusNotOrderById(deposit.appointmentId(), InvoiceStatus.VOID)
+        .findFirstByAppointmentIdAndKindAndStatusNotOrderById(
+            deposit.appointmentId(), InvoiceKind.STANDARD, InvoiceStatus.VOID)
         .orElseGet(() -> createInvoice(deposit, patientId));
   }
 
