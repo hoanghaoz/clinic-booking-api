@@ -80,7 +80,7 @@ Chỉ bác sĩ phụ trách lượt khám mới xem được. `previousVisits` l
 `POST /{publicId}/close` không có body:
 
 - `DUE`: `409 VISIT_UNSETTLED`, lượt khám và lịch hẹn giữ nguyên.
-- `SETTLED` hoặc `REFUND_DUE`: lượt khám sang `COMPLETED` (có `completed_at`), lịch hẹn `CHECKED_IN` sang `COMPLETED` kèm một dòng lịch sử (`action = COMPLETED`, `actor = SYSTEM`). Khi `REFUND_DUE` thì vẫn đóng, response báo `amountToReturn`; việc trả lại tiền là của quầy (BILL-04/05), không do endpoint này làm.
+- `SETTLED` hoặc `REFUND_DUE`: lượt khám sang `COMPLETED` (có `completed_at`), lịch hẹn `CHECKED_IN` sang `COMPLETED` kèm một dòng lịch sử (`action = COMPLETED`, `actor = SYSTEM`). Khi `REFUND_DUE` thì vẫn đóng, response báo `amountToReturn`; việc trả lại tiền là của quầy, không do endpoint này làm: nhân viên quầy gọi `POST /payments/appointments/{code}/refund` (module `payment`, xem `docs/FE-guide/payments.md`).
 - Đã đóng: `409 VISIT_CLOSED`.
 
 Hàng của lượt khám bị khóa (`select ... for update`) khi đóng và khi chỉ định thêm (`POST /orders`), nên không có khoản phí nào chen vào giữa lúc kiểm quyết toán và lúc đóng. Thứ tự khóa là lượt khám, bệnh nhân, lịch hẹn; các luồng thanh toán chỉ khóa bệnh nhân rồi lịch hẹn nên không đảo thứ tự.
