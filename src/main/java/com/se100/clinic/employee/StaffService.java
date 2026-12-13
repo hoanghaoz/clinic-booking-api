@@ -2,6 +2,7 @@ package com.se100.clinic.employee;
 
 import com.se100.clinic.employee.enums.EmployeeStatus;
 import java.util.Optional;
+import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -22,5 +23,15 @@ public class StaffService {
   @Transactional(readOnly = true)
   public Optional<Long> findWorkingStaffIdByUserId(Long userId) {
     return staffRepository.findByUserIdAndStatus(userId, EmployeeStatus.WORKING).map(Staff::getId);
+  }
+
+  /**
+   * The id of the staff member behind a login account, given the account's public id (the subject
+   * of its token). Present only while the account is active and the staff member is WORKING and
+   * assigned to the clinic. Empty otherwise: the caller cannot tell which of these failed.
+   */
+  @Transactional(readOnly = true)
+  public Optional<Long> findWorkingStaffIdAssignedToClinic(UUID userPublicId, Long clinicId) {
+    return staffRepository.findStaffIdAssignedToClinic(userPublicId, clinicId);
   }
 }

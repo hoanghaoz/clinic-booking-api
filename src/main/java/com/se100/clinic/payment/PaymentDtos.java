@@ -1,11 +1,14 @@
 package com.se100.clinic.payment;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.se100.clinic.payment.SettlementDtos.Outcome;
+import com.se100.clinic.payment.enums.PaymentMethod;
 import com.se100.clinic.payment.enums.TransactionStatus;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotNull;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 public final class PaymentDtos {
@@ -55,4 +58,38 @@ public final class PaymentDtos {
     static final IpnResponse INVALID_SIGNATURE = new IpnResponse("97", "Invalid signature");
     static final IpnResponse UNKNOWN_ERROR = new IpnResponse("99", "Unknow error");
   }
+
+  @Schema(
+      requiredProperties = {
+        "baseFee",
+        "additionalFees",
+        "totalFee",
+        "collected",
+        "amountDue",
+        "amountToReturn",
+        "outcome"
+      })
+  public record CounterSettlement(
+      @Schema(description = "Giá chốt lúc đặt lịch, đơn vị đồng") BigDecimal baseFee,
+      @Schema(description = "Phí các dịch vụ phát sinh khi khám") BigDecimal additionalFees,
+      BigDecimal totalFee,
+      @Schema(description = "Tiền đã thu, trừ phần đã hoàn hoặc đang hoàn") BigDecimal collected,
+      @Schema(description = "Số bệnh nhân còn phải trả") BigDecimal amountDue,
+      @Schema(description = "Số phòng khám phải trả lại") BigDecimal amountToReturn,
+      Outcome outcome) {}
+
+  @Schema(requiredProperties = {"method", "amount", "status"})
+  public record RefundedPart(
+      @Schema(description = "Cách bệnh nhân đã trả khoản này") PaymentMethod method,
+      BigDecimal amount,
+      @Schema(
+              description =
+                  "SUCCEEDED: đã trả xong tại quầy. PENDING: đang hoàn qua VNPAY, theo dõi ở"
+                      + " lần thanh toán")
+          TransactionStatus status) {}
+
+  @Schema(requiredProperties = {"amount", "parts"})
+  public record OverpaymentRefundView(
+      @Schema(description = "Tổng số tiền đã ghi hoàn") BigDecimal amount,
+      List<RefundedPart> parts) {}
 }
