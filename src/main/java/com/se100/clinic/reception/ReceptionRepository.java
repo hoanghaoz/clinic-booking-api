@@ -348,6 +348,37 @@ class ReceptionRepository {
         patientPublicId);
   }
 
+  boolean hasUnexpectedLeave(Long schedule) {
+    return Boolean.TRUE.equals(
+        jdbc.queryForObject(
+            "select unexpected_leave_reason is not null from doctor_schedules where id = ?",
+            Boolean.class,
+            schedule));
+  }
+
+  boolean checkInMakeupOrder(
+      Long appointmentId, Long visitId, Long roomId, int queueNumber, Instant now) {
+    return jdbc.update(
+            """
+        update medical_orders mo set performed_visit_id = ?, room_id = ?, queue_number = ?, queued_at = ?, status = 'WAITING'
+        from appointments a where a.id = ? and mo.id = a.makeup_order_id and mo.status = 'DEFERRED'
+        """,
+            visitId,
+            roomId,
+            queueNumber,
+            Timestamp.from(now),
+            appointmentId)
+        == 1;
+  }
+
+  boolean isMakeup(Long appointmentId) {
+    return Boolean.TRUE.equals(
+        jdbc.queryForObject(
+            "select makeup_order_id is not null from appointments where id = ?",
+            Boolean.class,
+            appointmentId));
+  }
+
   Optional<LockedAppointmentRow> lockAppointmentForCheckIn(UUID appointmentPublicId) {
     return jdbc
         .query(
@@ -673,7 +704,7 @@ class ReceptionRepository {
                mi.public_id as item_public_id, mo.item_name_snapshot, mi.type as item_type,
                mo.source, mo.occurrence_no,
                count(*) over (partition by mo.visit_id, mo.source, mo.item_id) as total_occurrences,
-               (mo.performed_visit_id = mo.visit_id) as current_visit_routed,
+               (mo.performed_visit_id = ?) as current_visit_routed,
                mo.status,
                r.public_id as room_public_id, r.code as room_code, r.name as room_name,
                mo.queue_number, mo.queued_at, mo.instruction_snapshot
@@ -681,6 +712,8 @@ class ReceptionRepository {
         join medical_items mi on mi.id = mo.item_id
         left join rooms r on r.id = mo.room_id
         where mo.visit_id = ?
+          or exists (select 1 from medical_visits v join appointments a on a.id = v.appointment_id
+            where v.id = mo.performed_visit_id and v.id = ? and a.makeup_order_id = mo.id)
         order by mo.id asc
         """,
         (rs, rowNum) ->
@@ -701,6 +734,8 @@ class ReceptionRepository {
                 rs.getObject("queue_number", Integer.class),
                 instant(rs.getTimestamp("queued_at")),
                 rs.getString("instruction_snapshot")),
+        visitId,
+        visitId,
         visitId);
   }
 

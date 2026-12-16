@@ -21,6 +21,38 @@ public class RabbitMQConfig {
   public static final String APPOINTMENT_CONFIRMED_ROUTING_KEY = "appointment.confirmed";
   public static final String APPOINTMENT_CONFIRMED_DLQ = "notification.appointment-confirmed.dlq";
 
+  public static final String APPOINTMENT_NOTICE_QUEUE = "notification.appointment-notice.queue";
+  public static final String APPOINTMENT_NOTICE_ROUTING_KEY = "appointment.notice";
+  public static final String APPOINTMENT_NOTICE_DLQ = "notification.appointment-notice.dlq";
+
+  @Bean
+  Queue appointmentNoticeQueue() {
+    return QueueBuilder.durable(APPOINTMENT_NOTICE_QUEUE)
+        .quorum()
+        .deadLetterExchange(DLX)
+        .deadLetterRoutingKey(APPOINTMENT_NOTICE_ROUTING_KEY)
+        .build();
+  }
+
+  @Bean
+  Queue appointmentNoticeDeadLetterQueue() {
+    return QueueBuilder.durable(APPOINTMENT_NOTICE_DLQ).quorum().build();
+  }
+
+  @Bean
+  Binding appointmentNoticeBinding() {
+    return BindingBuilder.bind(appointmentNoticeQueue())
+        .to(notificationExchange())
+        .with(APPOINTMENT_NOTICE_ROUTING_KEY);
+  }
+
+  @Bean
+  Binding appointmentNoticeDeadLetterBinding() {
+    return BindingBuilder.bind(appointmentNoticeDeadLetterQueue())
+        .to(deadLetterExchange())
+        .with(APPOINTMENT_NOTICE_ROUTING_KEY);
+  }
+
   @Bean
   DirectExchange notificationExchange() {
     return new DirectExchange(EXCHANGE);

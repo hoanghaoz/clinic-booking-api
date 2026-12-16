@@ -81,6 +81,14 @@ class AppointmentManagementController {
     return ApiResult.of(service.detail(user, false, id));
   }
 
+  @PostMapping("/me/{id}/attendance")
+  @PreAuthorize("hasRole('PATIENT')")
+  ApiResult<Detail> confirmAttendance(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
+    Long user = userId(jwt);
+    service.confirmAttendance(user, id);
+    return ApiResult.of(service.detail(user, false, id));
+  }
+
   @GetMapping("/me/{id}/availability")
   @PreAuthorize("hasRole('PATIENT')")
   ApiResult<List<AvailableSchedule>> myTimes(

@@ -277,7 +277,8 @@ public class ReceptionService {
     if (locked.existingVisitId() != null || locked.status() == AppointmentStatus.CHECKED_IN) {
       throw alreadyCheckedIn();
     }
-    if (locked.status() != AppointmentStatus.CONFIRMED) {
+    if (locked.status() != AppointmentStatus.CONFIRMED
+        || repository.hasUnexpectedLeave(locked.scheduleId())) {
       throw new ConflictException(
           ReceptionErrorCode.APPOINTMENT_NOT_RECEIVABLE,
           "Chỉ lịch hẹn ở trạng thái đã xác nhận (CONFIRMED) mới được tiếp nhận");
@@ -386,6 +387,16 @@ public class ReceptionService {
             queueNumber,
             queuedAt,
             now);
+      }
+    }
+
+    if (repository.isMakeup(locked.appointmentId())) {
+      int queueNumber = repository.allocateQueueNumberForRoom(locked.roomId(), dayStart, dayEnd);
+      if (!repository.checkInMakeupOrder(
+          locked.appointmentId(), visitId, locked.roomId(), queueNumber, now)) {
+        throw new ConflictException(
+            ReceptionErrorCode.APPOINTMENT_NOT_RECEIVABLE,
+            "Hạng mục của lịch bù không còn ở trạng thái hoãn");
       }
     }
 

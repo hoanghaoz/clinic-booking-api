@@ -75,7 +75,8 @@ public class AppointmentDepositService {
                     new NotFoundException(
                         ReservationErrorCode.APPOINTMENT_NOT_FOUND, "Không tìm thấy lịch hẹn"));
     Instant payBefore = payBefore(appointment);
-    if (appointment.getDepositRequired().signum() <= 0
+    if (scheduleService.isUnexpectedLeave(appointment.getScheduleId())
+        || appointment.getDepositRequired().signum() <= 0
         || payBefore == null
         || !payBefore.isAfter(clock.instant())) {
       throw new ConflictException(
@@ -98,11 +99,12 @@ public class AppointmentDepositService {
     patients.lockForPatient(appointments.findPatientId(appointmentId).orElseThrow());
     Appointment appointment = appointments.findForUpdateById(appointmentId).orElseThrow();
     boolean accepted =
-        switch (appointment.getStatus()) {
-          case HELD -> holdStillGood(appointment);
-          case CONFIRMED, CHECKED_IN, COMPLETED, NO_SHOW -> true;
-          case CANCELLED, EXPIRED -> false;
-        };
+        !scheduleService.isUnexpectedLeave(appointment.getScheduleId())
+            && switch (appointment.getStatus()) {
+              case HELD -> holdStillGood(appointment);
+              case CONFIRMED, CHECKED_IN, COMPLETED, NO_SHOW -> true;
+              case CANCELLED, EXPIRED -> false;
+            };
     return new ArrivedDeposit(accepted, appointment.getDepositRequired());
   }
 
@@ -110,7 +112,8 @@ public class AppointmentDepositService {
   @Transactional(propagation = Propagation.MANDATORY)
   public void confirmPaidHold(Long appointmentId) {
     Appointment appointment = appointments.findForUpdateById(appointmentId).orElseThrow();
-    if (appointment.getStatus() != AppointmentStatus.HELD) {
+    if (appointment.getStatus() != AppointmentStatus.HELD
+        || scheduleService.isUnexpectedLeave(appointment.getScheduleId())) {
       return;
     }
     AppointmentHistory history = new AppointmentHistory();

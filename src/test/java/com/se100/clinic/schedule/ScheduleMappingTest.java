@@ -112,9 +112,12 @@ class ScheduleMappingTest {
             "general_capacity",
             "specialist_capacity",
             "status",
+            "unexpected_leave_reason",
             "created_at",
             "updated_at");
-    assertThat(table.getColumns()).allMatch(column -> !column.isNullable());
+    assertThat(table.getColumns().stream().filter(Column::isNullable))
+        .extracting(Column::getName)
+        .containsExactly("unexpected_leave_reason");
     assertThat(column(table, "id").isIdentity()).isTrue();
     assertThat(column(table, "public_id").getSqlType(metadata)).isEqualTo("uuid");
     assertThat(column(table, "work_date").getSqlType(metadata)).isEqualTo("date");
