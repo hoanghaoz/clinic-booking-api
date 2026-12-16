@@ -122,6 +122,10 @@ public class ScheduleService {
           ScheduleErrorCode.SCHEDULE_HAS_APPOINTMENTS, "Không thể hủy ca đã có lịch hẹn");
     }
     if (status == ScheduleStatus.OPEN) {
+      if (schedule.getUnexpectedLeaveReason() != null) {
+        throw new ConflictException(
+            ScheduleErrorCode.SCHEDULE_NOT_OPEN, "Ca đã ghi nhận bác sĩ nghỉ");
+      }
       facilities.lockForAssignment(schedule.getRoomId());
       validateResources(
           schedule.getDoctorId(), schedule.getSpecialtyId(), schedule.getRoomId(), null);
@@ -309,6 +313,25 @@ public class ScheduleService {
         .findForUpdateByPublicId(publicId)
         .orElseThrow(
             () -> new NotFoundException(ScheduleErrorCode.SCHEDULE_NOT_FOUND, "Không tìm thấy ca"));
+  }
+
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void markUnexpectedLeave(Long scheduleId, String reason) {
+    DoctorSchedule schedule = lockSchedule(scheduleId);
+    if (schedule.getStatus() == ScheduleStatus.CANCELLED) {
+      throw new ConflictException(ScheduleErrorCode.SCHEDULE_NOT_OPEN, "Ca đã bị hủy");
+    }
+    schedule.setUnexpectedLeaveReason(reason);
+    schedule.setStatus(ScheduleStatus.CLOSED);
+    scheduleRepository.flush();
+  }
+
+  @Transactional(readOnly = true)
+  public boolean isUnexpectedLeave(Long scheduleId) {
+    return scheduleRepository
+        .findById(scheduleId)
+        .map(schedule -> schedule.getUnexpectedLeaveReason() != null)
+        .orElse(false);
   }
 
   /** Booking must call this in the transaction that writes appointment_slots. */

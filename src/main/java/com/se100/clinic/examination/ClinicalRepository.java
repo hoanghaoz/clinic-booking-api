@@ -149,8 +149,13 @@ class ClinicalRepository {
 
   List<OrderDetail> orderDetails(Long visitId) {
     return jdbc.query(
-        "select " + ORDER_COLUMNS + " from medical_orders mo where mo.visit_id = ? order by mo.id",
+        "select "
+            + ORDER_COLUMNS
+            + " from medical_orders mo where mo.visit_id = ? or exists ("
+            + "select 1 from medical_visits v join appointments a on a.id = v.appointment_id "
+            + "where v.id = ? and v.id = mo.performed_visit_id and a.makeup_order_id = mo.id) order by mo.id",
         this::mapOrder,
+        visitId,
         visitId);
   }
 
@@ -170,6 +175,31 @@ class ClinicalRepository {
   }
 
   // ---- results -------------------------------------------------------------------------------
+
+  Optional<Long> makeupVisit(Long order) {
+    return jdbc
+        .query(
+            """
+        select v.id from medical_orders mo join medical_visits v on v.id = mo.performed_visit_id
+        join appointments a on a.id = v.appointment_id and a.makeup_order_id = mo.id
+        where mo.id = ?
+        """,
+            (rs, row) -> rs.getLong(1),
+            order)
+        .stream()
+        .findFirst();
+  }
+
+  void releaseMakeupResultIfIssued(Long order, Instant now) {
+    jdbc.update(
+        """
+        update medical_orders mo set result_status = 'RELEASED', released_at = ?
+        from medical_visits v where mo.id = ? and v.id = mo.visit_id
+          and v.summary_status = 'ISSUED' and mo.result_status = 'VERIFIED'
+        """,
+        Timestamp.from(now),
+        order);
+  }
 
   Optional<LockedOrder> lockOrder(UUID orderPublicId) {
     return jdbc

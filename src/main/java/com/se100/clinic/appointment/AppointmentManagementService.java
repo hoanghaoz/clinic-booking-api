@@ -53,6 +53,7 @@ class AppointmentManagementService {
   private final EntityManager em;
   private final ApplicationEventPublisher events;
   private final ZoneId timezone;
+  private final AppointmentOperations operations;
   private final PatientViolationService violations;
 
   AppointmentManagementService(
@@ -67,6 +68,7 @@ class AppointmentManagementService {
       EntityManager em,
       ApplicationEventPublisher events,
       PatientViolationService violations,
+      AppointmentOperations operations,
       @Value("${app.timezone}") String timezone) {
     this.queries = queries;
     this.appointments = appointments;
@@ -79,6 +81,7 @@ class AppointmentManagementService {
     this.em = em;
     this.events = events;
     this.violations = violations;
+    this.operations = operations;
     this.timezone = ZoneId.of(timezone);
   }
 
@@ -127,8 +130,10 @@ class AppointmentManagementService {
         requireOwner(profile(user), current);
       }
       specialty = schedule.specialtyId();
-      duration =
-          Math.toIntExact(Duration.between(current.getStartAt(), current.getEndAt()).toMinutes());
+      if (!atDesk || duration == null) {
+        duration =
+            Math.toIntExact(Duration.between(current.getStartAt(), current.getEndAt()).toMinutes());
+      }
     }
     if (atDesk) requireClinic(employee, clinic);
     return availability.find(
@@ -177,7 +182,14 @@ class AppointmentManagementService {
     var original = schedules.getById(oldSchedule);
     if (atDesk) requireClinic(employee, original.clinicId());
     Instant now = Instant.now();
-    if (!current.getStartAt().isAfter(now)
+    String leaveReason = operations.leaveReason(oldSchedule);
+    boolean clinicLeave = leaveReason != null;
+    if (clinicLeave && !atDesk) {
+      throw new ConflictException(
+          ReservationErrorCode.APPOINTMENT_NOT_BOOKABLE,
+          "Bác sĩ nghỉ ca này. Vui lòng liên hệ quầy để chuyển ca hoặc hủy và hoàn tạm ứng");
+    }
+    if ((!clinicLeave && !current.getStartAt().isAfter(now))
         || (current.getStatus() != AppointmentStatus.CONFIRMED
             && (current.getStatus() != AppointmentStatus.HELD
                 || current.getHoldExpiresAt() == null
@@ -189,8 +201,10 @@ class AppointmentManagementService {
     long hours = queries.cancellationHours(current.getId());
     boolean late = now.isAfter(current.getStartAt().minus(Duration.ofHours(hours)));
     // Staff cancel for the clinic unless they say the patient asked for it.
-    boolean byClinic = atDesk && !Boolean.TRUE.equals(request.requestedByPatient());
-    AppointmentHistory history = before(current, employee, request.reason());
+    boolean byClinic =
+        atDesk && (clinicLeave || !Boolean.TRUE.equals(request.requestedByPatient()));
+    AppointmentHistory history =
+        before(current, employee, clinicLeave ? leaveReason : request.reason());
     switch (request.action()) {
       case CANCEL -> {
         current.setStatus(AppointmentStatus.CANCELLED);
@@ -202,6 +216,10 @@ class AppointmentManagementService {
         reservations.release(current.getId());
       }
       case CONFIRM -> {
+        if (clinicLeave) {
+          throw new ConflictException(
+              ReservationErrorCode.APPOINTMENT_NOT_BOOKABLE, "Bác sĩ nghỉ ca này");
+        }
         if (current.getStatus() == AppointmentStatus.CONFIRMED) return;
         if (!queries.hasReservations(current.getId())) reservations.reserve(current.getId());
         current.setStatus(AppointmentStatus.CONFIRMED);
@@ -228,7 +246,10 @@ class AppointmentManagementService {
         Instant end =
             request.startAt().plus(Duration.between(current.getStartAt(), current.getEndAt()));
         booking.validateMovedBooking(patient, next, request.startAt(), end, now, current.getId());
+        if (current.getMakeupOrderId() != null)
+          operations.requireMakeupDate(current.getMakeupOrderId(), request.startAt());
         reservations.move(current.getId(), destination, request.startAt(), end);
+        current.setAttendanceConfirmedAt(null);
         history.setAction(AppointmentAction.RESCHEDULED);
       }
     }
@@ -238,12 +259,29 @@ class AppointmentManagementService {
     history.setNewEndAt(current.getEndAt());
     em.persist(history);
     em.flush();
+    if (clinicLeave) operations.notifyLeaveChange(current, history, leaveReason);
     if (request.action() == Action.CANCEL) {
       // The clinic returns the whole deposit whatever the policy says about the patient.
       int refundPercent = byClinic ? 100 : late ? 0 : queries.refundPercent(current.getId());
       events.publishEvent(
           new AppointmentCancelled(current.getId(), history.getId(), byClinic, refundPercent));
     }
+  }
+
+  @Transactional
+  void confirmAttendance(Long user, UUID id) {
+    Appointment current = appointment(id);
+    requireOwner(profile(user), current);
+    em.refresh(current, LockModeType.PESSIMISTIC_WRITE);
+    Instant now = Instant.now();
+    if (current.getStatus() != AppointmentStatus.CONFIRMED
+        || !current.getStartAt().isAfter(now)
+        || operations.leaveReason(current.getScheduleId()) != null) {
+      throw new ConflictException(
+          ReservationErrorCode.APPOINTMENT_NOT_BOOKABLE,
+          "Chỉ xác nhận sẽ đến cho lịch còn hiệu lực và chưa tới giờ");
+    }
+    if (current.getAttendanceConfirmedAt() == null) current.setAttendanceConfirmedAt(now);
   }
 
   @Transactional
@@ -257,7 +295,9 @@ class AppointmentManagementService {
     em.refresh(current, LockModeType.PESSIMISTIC_WRITE);
     requireClinic(employee, queries.clinicOfSchedule(current.getScheduleId()));
     Instant now = Instant.now();
-    if (current.getStatus() != AppointmentStatus.CONFIRMED || now.isBefore(current.getEndAt())) {
+    if (current.getStatus() != AppointmentStatus.CONFIRMED
+        || now.isBefore(current.getEndAt())
+        || operations.leaveReason(current.getScheduleId()) != null) {
       throw new ConflictException(
           ReservationErrorCode.APPOINTMENT_NOT_BOOKABLE,
           "Chỉ đánh dấu vắng hẹn khi lịch đã xác nhận và đã hết giờ khám");

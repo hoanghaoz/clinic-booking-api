@@ -518,6 +518,38 @@ public class AppointmentBookingService {
     }
   }
 
+  @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+  Ticket bookMakeup(
+      Long patientId,
+      Long orderId,
+      Long staffId,
+      BookingSchedule booking,
+      Instant start,
+      String preparation) {
+    var schedule = booking.schedule();
+    Instant end = start.plusSeconds(1200);
+    requireNoConflict(patientId, schedule, start, end, clock.instant(), 0L);
+    Appointment appointment = new Appointment();
+    appointment.setCode(
+        "AP-" + UUID.randomUUID().toString().replace("-", "").toUpperCase(Locale.ROOT));
+    appointment.setQrTokenHash(BookingQr.hash(appointment.getCode()));
+    appointment.setPatientId(patientId);
+    appointment.setScheduleId(booking.id());
+    appointment.setMakeupOrderId(orderId);
+    appointment.setStartAt(start);
+    appointment.setEndAt(end);
+    appointment.setSource(AppointmentSource.FRONT_DESK);
+    appointment.setPriceSnapshot(java.math.BigDecimal.ZERO);
+    appointment.setPreparationSnapshot(preparation);
+    appointment.setCancellationPolicySnapshot(CANCELLATION_POLICY);
+    appointment.setCreatedByStaffId(staffId);
+    appointments.save(appointment);
+    reservations.reserve(appointment.getId());
+    recordCreation(appointment, staffId);
+    notifyConfirmed(appointment, schedule);
+    return ticket(appointment, schedule);
+  }
+
   private void recordCreation(Appointment appointment, Long staffId) {
     AppointmentHistory history = new AppointmentHistory();
     history.setAppointment(appointment);

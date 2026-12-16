@@ -107,6 +107,9 @@ class Appointment extends BaseAuditEntity {
   @Column(name = "hold_expires_at", columnDefinition = "timestamptz")
   private Instant holdExpiresAt;
 
+  @Column(name = "attendance_confirmed_at", columnDefinition = "timestamptz")
+  private Instant attendanceConfirmedAt;
+
   @Column(name = "note", columnDefinition = "text")
   private String note;
 

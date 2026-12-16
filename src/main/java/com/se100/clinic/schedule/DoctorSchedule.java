@@ -68,6 +68,9 @@ class DoctorSchedule extends BaseAuditEntity {
   @Column(name = "specialist_capacity", nullable = false)
   private Integer specialistCapacity;
 
+  @Column(name = "unexpected_leave_reason", columnDefinition = "text")
+  private String unexpectedLeaveReason;
+
   @Enumerated(EnumType.STRING)
   @Column(name = "status", nullable = false)
   @ColumnDefault("'OPEN'")

@@ -56,7 +56,8 @@ class AppointmentManagementQueries {
       """
       select a.public_id, a.code, a.status, a.start_at, a.end_at, a.hold_expires_at,
         c.id clinic_id, c.name clinic_name, d.name doctor_name, p.full_name,
-        a.deposit_required, (%s) free_hours,
+        a.deposit_required, a.attendance_confirmed_at, a.makeup_order_id,
+        s.unexpected_leave_reason, (%s) free_hours,
         coalesce((select sum(pay.amount - coalesce(rf.amount, 0)) from payments pay
           join invoices i on i.id = pay.invoice_id
           left join refunds rf on rf.payment_id = pay.id and rf.status in ('PENDING', 'SUCCEEDED')
@@ -286,7 +287,15 @@ class AppointmentManagementQueries {
         staff ? rs.getString("full_name") : null,
         rs.getBigDecimal("deposit_required"),
         rs.getBigDecimal("deposit_paid"),
-        rs.getLong("free_hours"));
+        rs.getLong("free_hours"),
+        instant(rs, "attendance_confirmed_at"),
+        rs.getObject("makeup_order_id") != null,
+        rs.getString("unexpected_leave_reason"));
+  }
+
+  private static Instant instant(ResultSet rs, String column) throws SQLException {
+    OffsetDateTime value = rs.getObject(column, OffsetDateTime.class);
+    return value == null ? null : value.toInstant();
   }
 
   private static OffsetDateTime utc(Instant value) {
