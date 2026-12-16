@@ -185,7 +185,7 @@ Tên package là cột đầu. Chi tiết endpoint cho FE nằm ở [`docs/FE-gu
 | `metric` | Đếm job lỗi, backlog outbox và hoàn tiền cho Prometheus | Cấu hình ở [`monitoring/`](monitoring/) |
 | `shared` | Response wrapper, phân trang, exception/mã lỗi, audit base entity, kiểu dùng chung | **Đầy đủ, nền tảng** |
 
-Chưa có module `reporting` (báo cáo thống kê).
+Module `reporting`: [Sprint 5 — tiến độ doanh nghiệp, REP-01–06 và xuất Excel/PDF](docs/reporting-api.md).
 
 ## Luồng nghiệp vụ chính
 

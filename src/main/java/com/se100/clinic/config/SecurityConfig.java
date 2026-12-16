@@ -97,6 +97,7 @@ public class SecurityConfig {
               auth.requestMatchers("/api/v1/appointments", "/api/v1/appointments/**")
                   .authenticated();
               auth.requestMatchers("/api/v1/companies", "/api/v1/companies/**").authenticated();
+              auth.requestMatchers("/api/v1/reports", "/api/v1/reports/**").authenticated();
               // VNPAY's servers have no token, and the browser coming back from VNPAY may have lost
               // its session. Both calls are checked by their signature.
               auth.requestMatchers(
