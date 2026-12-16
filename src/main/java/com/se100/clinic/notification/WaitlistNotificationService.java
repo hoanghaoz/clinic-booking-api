@@ -11,6 +11,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Public entry point for sending and retrying waitlist priority offer notifications (NOTI-02) over
@@ -38,6 +40,7 @@ public class WaitlistNotificationService {
    *
    * @return true when all channels succeeded immediately, false when at least one channel failed
    */
+  @Transactional(propagation = Propagation.REQUIRES_NEW)
   public boolean notifyOffer(WaitlistOfferMessage message) {
     try {
       dispatcher.dispatch(factory.create(message));
@@ -55,6 +58,7 @@ public class WaitlistNotificationService {
   /**
    * Dispatches and rethrows on failure — used by RabbitMQ listeners so broker retry and DLQ apply.
    */
+  @Transactional(propagation = Propagation.REQUIRES_NEW)
   public void dispatchOffer(WaitlistOfferMessage message) {
     dispatcher.dispatch(factory.create(message));
   }
