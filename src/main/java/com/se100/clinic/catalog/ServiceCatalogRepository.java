@@ -15,5 +15,8 @@ interface ServiceCatalogRepository extends JpaRepository<MedicalService, Long> {
   @Lock(LockModeType.PESSIMISTIC_READ)
   Optional<MedicalService> findForBookingByPublicId(UUID publicId);
 
+  @Lock(LockModeType.PESSIMISTIC_READ)
+  Optional<MedicalService> findForBookingById(Long id);
+
   Page<MedicalService> findByDurationMinutesIn(Collection<Integer> durations, Pageable pageable);
 }

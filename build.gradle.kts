@@ -111,6 +111,8 @@ val integrationTest =
 		classpath = sourceSets["integrationTest"].runtimeClasspath
 		shouldRunAfter(tasks.test)
 		useJUnitPlatform()
+		maxParallelForks = 1
+		maxHeapSize = "2g"
 	}
 
 // Cố ý KHÔNG cho "check"/"build" phụ thuộc integrationTest: beginner có thể

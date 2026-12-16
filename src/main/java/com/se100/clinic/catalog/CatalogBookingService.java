@@ -112,6 +112,43 @@ public class CatalogBookingService {
             .orElseThrow(CatalogBookingService::serviceNotFound));
   }
 
+  /** Locks a waitlist package version for offering; refuses closed or non-bookable packages. */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public Product lockPackageVersionForWaitlist(Long packageVersionId) {
+    PackageVersion version =
+        versions.findById(packageVersionId).orElseThrow(CatalogBookingService::packageNotFound);
+    MedicalPackage medicalPackage =
+        packages
+            .findByPublicIdForBooking(version.getMedicalPackage().getPublicId())
+            .orElseThrow(CatalogBookingService::packageNotFound);
+    Set<Long> specialtyIds = specialtyIds(medicalPackage);
+    if (version.getStatus() == PackageStatus.CLOSING
+        || !BOOKABLE_DURATIONS.contains(version.getConsultationMinutes())
+        || specialtyIds.isEmpty()) {
+      throw new ConflictException(
+          CatalogErrorCode.MEDICAL_PACKAGE_NOT_BOOKABLE,
+          "Gói khám tạm ngưng hoặc chưa có chuyên khoa và thời lượng đặt lịch hợp lệ");
+    }
+    return new Product(
+        version.getId(),
+        null,
+        version.getVersion(),
+        version.getConsultationMinutes(),
+        version.getUnitPrice(),
+        version.getTarget(),
+        version.getMinAge(),
+        version.getMaxAge(),
+        version.getInstruction(),
+        specialtyIds);
+  }
+
+  /** Locks a waitlist standalone service by id for offering. */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public Product lockServiceByIdForWaitlist(Long serviceId) {
+    return serviceProduct(
+        services.findForBookingById(serviceId).orElseThrow(CatalogBookingService::serviceNotFound));
+  }
+
   @Transactional(readOnly = true)
   public Page<StandaloneService> listServices(Pageable pageable) {
     return services

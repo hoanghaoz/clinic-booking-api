@@ -3,6 +3,7 @@ package com.se100.clinic.appointment;
 import com.se100.clinic.appointment.enums.AppointmentAction;
 import com.se100.clinic.appointment.enums.AppointmentActor;
 import com.se100.clinic.appointment.enums.AppointmentStatus;
+import com.se100.clinic.appointment.enums.WaitlistStatus;
 import com.se100.clinic.config.RabbitMQConfig;
 import com.se100.clinic.doctor.DoctorSchedulingService;
 import com.se100.clinic.facility.FacilitySchedulingService;
@@ -32,6 +33,7 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class AppointmentDepositService {
   private final AppointmentRepository appointments;
+  private final AppointmentWaitlistRepository waitlists;
   private final PatientBookingService patients;
   private final EntityManager entityManager;
   private final BookingProperties properties;
@@ -128,6 +130,8 @@ public class AppointmentDepositService {
     history.setNewStartAt(appointment.getStartAt());
     history.setNewEndAt(appointment.getEndAt());
     entityManager.persist(history);
+    waitlists.transitionOfferedByAppointmentId(
+        appointmentId, WaitlistStatus.BOOKED, clock.instant());
     var schedule = scheduleService.getById(appointment.getScheduleId());
     var doctorName = doctorSchedulingService.name(schedule.doctorId());
     var clinicName = facilitySchedulingService.clinicName(schedule.clinicId());
