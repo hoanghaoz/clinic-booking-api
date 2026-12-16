@@ -58,19 +58,30 @@ nhánh) — xem mô tả nghiệp vụ đầy đủ ở [`docs/de-tai.md`](docs/
 
 3. **Bật Postgres + Mailpit + RabbitMQ:**
    ```bash
-   docker compose up -d postgres mailpit message-queue
+   make stack
    ```
    - Postgres: `localhost:5432` (user/pass mặc định: `clinic`/`clinic`, DB `clinic_booking`).
    - Mailpit Web UI (xem email "đã gửi"): http://localhost:8025
    - RabbitMQ: AMQP `localhost:5672`, Web UI http://localhost:15672 (`clinic`/`clinic`). Thông
      báo xác nhận lịch đi qua RabbitMQ (xem
      [sơ đồ outbox](docs/sequence-diagrams.md#5-gửi-thông-báo-xác-nhận-qua-outbox)).
-   - Phải nêu tên 3 service: `docker compose up -d` không kèm tên còn build và chạy thêm container
+   - Target chỉ bật 3 service hạ tầng, không build hoặc chạy container `clinic-api`.
+   - Nếu không dùng Make, phải nêu tên 3 service: `docker compose up -d` không kèm tên còn build và chạy thêm container
      `clinic-api` ở cổng 8080, trùng với `./gradlew bootRun`.
    - Cổng 5432 đã bị chiếm (vd. máy đang có Postgres khác)? Xem
      [Xử lý sự cố thường gặp](#xử-lý-sự-cố-thường-gặp).
 
-4. **Build & chạy app:**
+4. **(Tuỳ chọn) Làm mới dữ liệu demo local:**
+   Dừng `./gradlew bootRun` trước nếu ứng dụng đang chạy.
+   ```bash
+   make clean-demo CONFIRM=1
+   ```
+   Lệnh này xoá dữ liệu nghiệp vụ hiện có trong database Docker Compose rồi chạy lại seed demo.
+   Tài khoản, hồ sơ bác sĩ, hồ sơ nhân viên và ca khám chuẩn được giữ; token đăng nhập bị thu hồi,
+   phân công nhân viên vào cơ sở bị xoá và cần cấu hình lại. **Chỉ dùng với database local**;
+   không chạy trên database dùng chung hoặc production. Lệnh không xoá Docker volume.
+
+5. **Build & chạy app:**
    ```bash
    ./gradlew bootRun
    ```
@@ -79,7 +90,7 @@ nhánh) — xem mô tả nghiệp vụ đầy đủ ở [`docs/de-tai.md`](docs/
    migration`). Git hooks KHÔNG cài ở bước này — chúng chỉ được cài bởi `./gradlew build`
    hoặc `npx lefthook install` (xem [Git hooks (Lefthook)](#git-hooks-lefthook)).
 
-5. **Kiểm tra:**
+6. **Kiểm tra:**
    - Health check: http://localhost:9091/actuator/health → JSON có `"status":"UP"`
    - Swagger UI: http://localhost:8080/swagger-ui.html
    - OpenAPI spec (JSON): http://localhost:8080/v3/api-docs
@@ -100,6 +111,8 @@ nhánh) — xem mô tả nghiệp vụ đầy đủ ở [`docs/de-tai.md`](docs/
 | `./gradlew checkstyleMain checkstyleTest` | Xem cảnh báo style (không fail build) |
 | `./gradlew jacocoTestReport` | Sinh report coverage tại `build/reports/jacoco/test/html` |
 | `./gradlew installGitHooks` | Cài lại Git hooks bằng tay nếu cần |
+| `make stack` | Bật Postgres + Mailpit + RabbitMQ cho local dev, không chạy `clinic-api` |
+| `make clean-demo CONFIRM=1` | Xoá dữ liệu nghiệp vụ local và seed lại, giữ tài khoản/bác sĩ/nhân viên |
 | `docker compose up -d postgres mailpit message-queue` | Bật Postgres + Mailpit + RabbitMQ (hạ tầng cho `bootRun`) |
 | `docker compose down` | Tắt các container (giữ lại data, xem `-v` để xoá luôn data) |
 | `scripts/db/generate-ddl.sh` | Sinh DDL nháp từ entity ra `build/schema/generated-ddl.sql` (cần Docker, không đụng DB dev) — xem [quy ước migration](docs/conventions/database-migrations.md) |
