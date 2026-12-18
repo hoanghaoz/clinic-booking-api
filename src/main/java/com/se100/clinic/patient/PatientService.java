@@ -476,7 +476,7 @@ public class PatientService {
   }
 
   /** Revoked wins over expired; "expiring soon" is a valid card inside the reminder window. */
-  private static PatientCardStatus cardStatus(Patient patient, Instant now) {
+  static PatientCardStatus cardStatus(Patient patient, Instant now) {
     if (patient.getCardRevokedAt() != null) {
       return PatientCardStatus.REVOKED;
     }
