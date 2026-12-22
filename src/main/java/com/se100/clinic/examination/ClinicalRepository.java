@@ -174,6 +174,19 @@ class ClinicalRepository {
         visitId);
   }
 
+  /** Names of the orders that block closing: no verified result yet, not cancelled or deferred. */
+  List<String> pendingOrderNames(Long visitId) {
+    return jdbc.queryForList(
+        """
+        select item_name_snapshot from medical_orders
+        where visit_id = ? and status not in ('CANCELLED', 'DEFERRED')
+          and (result_status is null or result_status = 'DRAFT')
+        order by id
+        """,
+        String.class,
+        visitId);
+  }
+
   // ---- results -------------------------------------------------------------------------------
 
   Optional<Long> makeupVisit(Long order) {

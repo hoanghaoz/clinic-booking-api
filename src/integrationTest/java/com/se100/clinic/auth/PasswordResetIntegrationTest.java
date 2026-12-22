@@ -7,12 +7,12 @@ import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 
 import com.se100.clinic.AbstractIntegrationTest;
+import com.se100.clinic.shared.mail.Mail;
+import com.se100.clinic.shared.mail.MailService;
 import java.net.HttpCookie;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -22,8 +22,6 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.mail.SimpleMailMessage;
-import org.springframework.mail.javamail.JavaMailSenderImpl;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
@@ -34,14 +32,12 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
       "app.security.jwt.secret=test-only-random-key-0123456789-abcdef"
     })
 class PasswordResetIntegrationTest extends AbstractIntegrationTest {
-  private static final Pattern CODE = Pattern.compile("\\b(\\d{6})\\b");
   private static final String OLD_PASSWORD = "OldPassword123!";
   private static final String NEW_PASSWORD = "BrandNew456!";
 
   @Autowired private JdbcTemplate jdbc;
 
-  // The implementation class: the actuator mail health check needs a JavaMailSenderImpl bean.
-  @MockitoBean private JavaMailSenderImpl mailSender;
+  @MockitoBean private MailService mailService;
 
   private ResponseEntity<Map<String, Object>> post(String path, Object body, String cookie) {
     HttpHeaders headers = new HttpHeaders();
@@ -76,17 +72,15 @@ class PasswordResetIntegrationTest extends AbstractIntegrationTest {
    * mail by its subject: the registration mail may arrive before or after it.
    */
   private String resetCodeSentTo(String email, int mailsSoFar) {
-    ArgumentCaptor<SimpleMailMessage> sent = ArgumentCaptor.forClass(SimpleMailMessage.class);
-    verify(mailSender, timeout(5000).times(mailsSoFar)).send(sent.capture());
-    SimpleMailMessage reset =
+    ArgumentCaptor<Mail> sent = ArgumentCaptor.forClass(Mail.class);
+    verify(mailService, timeout(5000).times(mailsSoFar)).send(sent.capture());
+    Mail reset =
         sent.getAllValues().stream()
-            .filter(m -> "Mã đặt lại mật khẩu".equals(m.getSubject()))
+            .filter(m -> m.subject().endsWith("là mã đặt lại mật khẩu của bạn"))
             .findFirst()
             .orElseThrow();
-    assertThat(reset.getTo()).containsExactly(email);
-    Matcher matcher = CODE.matcher(reset.getText());
-    assertThat(matcher.find()).isTrue();
-    return matcher.group(1);
+    assertThat(reset.to()).isEqualTo(email);
+    return reset.code();
   }
 
   private static String refreshCookie(ResponseEntity<?> login) {
@@ -171,6 +165,68 @@ class PasswordResetIntegrationTest extends AbstractIntegrationTest {
     assertThat(retry.getStatusCode().value()).isEqualTo(204);
   }
 
+  private ResponseEntity<Map<String, Object>> verifyCode(String email, String code) {
+    return post("/api/v1/auth/verify-reset-code", Map.of("email", email, "code", code));
+  }
+
+  private static void assertInvalidOtp(ResponseEntity<Map<String, Object>> response) {
+    assertThat(response.getStatusCode().value()).isEqualTo(400);
+    assertThat(response.getBody()).containsEntry("code", "INVALID_OTP");
+  }
+
+  @Test
+  void verifyResetCode_shouldLeaveCodeUsable_evenAfterFourWrongGuesses() {
+    String email = newVerifiedAccount();
+    post("/api/v1/auth/forgot-password", Map.of("email", email));
+    String code = resetCodeSentTo(email, 2);
+    String wrong = code.equals("000000") ? "000001" : "000000";
+    for (int i = 0; i < 4; i++) {
+      assertInvalidOtp(verifyCode(email, wrong));
+    }
+
+    var checked = verifyCode(email, code);
+    assertThat(checked.getStatusCode().value()).isEqualTo(204);
+    assertThat(checked.getHeaders().getCacheControl()).contains("no-store");
+
+    var reset =
+        post(
+            "/api/v1/auth/reset-password",
+            Map.of("email", email, "code", code, "newPassword", NEW_PASSWORD));
+    assertThat(reset.getStatusCode().value()).isEqualTo(204);
+    // Used up by the reset, so the check refuses it from now on.
+    assertInvalidOtp(verifyCode(email, code));
+  }
+
+  @Test
+  void verifyResetCode_shouldDestroyCodeForBothEndpoints_afterFiveWrongGuesses() {
+    String email = newVerifiedAccount();
+    post("/api/v1/auth/forgot-password", Map.of("email", email));
+    String code = resetCodeSentTo(email, 2);
+    String wrong = code.equals("000000") ? "000001" : "000000";
+    for (int i = 0; i < 5; i++) {
+      assertInvalidOtp(verifyCode(email, wrong));
+    }
+
+    assertInvalidOtp(verifyCode(email, code));
+    assertInvalidOtp(
+        post(
+            "/api/v1/auth/reset-password",
+            Map.of("email", email, "code", code, "newPassword", NEW_PASSWORD)));
+  }
+
+  @Test
+  void verifyResetCode_shouldAnswerTheSame_forUnknownEmailAndWrongCode() {
+    String email = newVerifiedAccount();
+
+    var unknownEmail = verifyCode("nobody_" + email, "123456");
+    var noCodeIssued = verifyCode(email, "123456");
+
+    assertInvalidOtp(unknownEmail);
+    assertInvalidOtp(noCodeIssued);
+    assertThat(unknownEmail.getBody().get("detail"))
+        .isEqualTo(noCodeIssued.getBody().get("detail"));
+  }
+
   @Test
   void forgotPassword_shouldStaySilent_forUnknownEmailAndInsideCooldown() {
     String email = newVerifiedAccount();
@@ -183,6 +239,6 @@ class PasswordResetIntegrationTest extends AbstractIntegrationTest {
 
     assertThat(tooSoon.getStatusCode().value()).isEqualTo(204);
     // Still two mails in total: registration and the first reset request.
-    verify(mailSender, after(1000).times(2)).send(any(SimpleMailMessage.class));
+    verify(mailService, after(1000).times(2)).send(any(Mail.class));
   }
 }

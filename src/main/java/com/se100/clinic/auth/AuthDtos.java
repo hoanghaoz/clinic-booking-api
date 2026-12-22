@@ -96,6 +96,18 @@ public final class AuthDtos {
           @Size(max = 254, message = "Email tối đa 254 ký tự")
           String email) {}
 
+  @Schema(requiredProperties = {"email", "code"})
+  public record VerifyResetCodeRequest(
+      @Schema(description = "Email của tài khoản", example = "patient@example.com")
+          @NotBlank(message = "Email không được để trống")
+          @Email(message = "Email không đúng định dạng")
+          @Size(max = 254, message = "Email tối đa 254 ký tự")
+          String email,
+      @Schema(description = "Mã 6 chữ số gửi qua email", example = "123456")
+          @NotBlank(message = "Mã không được để trống")
+          @Pattern(regexp = "\\d{6}", message = "Mã gồm 6 chữ số")
+          String code) {}
+
   @Schema(requiredProperties = {"email", "code", "newPassword"})
   public record ResetPasswordRequest(
       @Schema(description = "Email của tài khoản", example = "patient@example.com")

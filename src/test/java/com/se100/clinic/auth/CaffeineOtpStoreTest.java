@@ -12,6 +12,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.IntPredicate;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -136,7 +137,9 @@ class CaffeineOtpStoreTest {
     String code = store.issue(USER, OtpPurpose.PASSWORD_RESET);
 
     // As many callers as the attempt limit, so none of them is cut off by the limit itself.
-    assertThat(countSuccesses(5, i -> code)).isEqualTo(1);
+    assertThat(
+            countSuccesses(5, i -> store.verifyAndConsume(USER, OtpPurpose.PASSWORD_RESET, code)))
+        .isEqualTo(1);
   }
 
   @Test
@@ -144,25 +147,25 @@ class CaffeineOtpStoreTest {
     String code = store.issue(USER, OtpPurpose.PASSWORD_RESET);
     String wrong = wrongCodeFor(code);
 
-    int successes = countSuccesses(200, i -> wrong);
+    int successes =
+        countSuccesses(200, i -> store.verifyAndConsume(USER, OtpPurpose.PASSWORD_RESET, wrong));
 
     assertThat(successes).isZero();
     assertThat(store.verifyAndConsume(USER, OtpPurpose.PASSWORD_RESET, code)).isFalse();
   }
 
-  private int countSuccesses(int callers, java.util.function.IntFunction<String> codeFor)
-      throws Exception {
+  private static int countSuccesses(int callers, IntPredicate call) throws Exception {
     ExecutorService pool = Executors.newFixedThreadPool(callers);
     CountDownLatch start = new CountDownLatch(1);
     try {
       List<Future<Boolean>> results = new ArrayList<>();
       for (int i = 0; i < callers; i++) {
-        String attempt = codeFor.apply(i);
+        int caller = i;
         results.add(
             pool.submit(
                 () -> {
                   start.await();
-                  return store.verifyAndConsume(USER, OtpPurpose.PASSWORD_RESET, attempt);
+                  return call.test(caller);
                 }));
       }
       start.countDown();
@@ -176,6 +179,106 @@ class CaffeineOtpStoreTest {
     } finally {
       pool.shutdownNow();
     }
+  }
+
+  @Test
+  void verify_shouldKeepCodeUsable_whenCodeIsCorrect() {
+    String code = store.issue(USER, OtpPurpose.PASSWORD_RESET);
+
+    // More checks than the attempt limit: a correct one must cost nothing.
+    for (int i = 0; i < 10; i++) {
+      assertThat(store.verify(USER, OtpPurpose.PASSWORD_RESET, code)).isTrue();
+    }
+
+    assertThat(store.verifyAndConsume(USER, OtpPurpose.PASSWORD_RESET, code)).isTrue();
+    assertThat(store.verify(USER, OtpPurpose.PASSWORD_RESET, code)).isFalse();
+  }
+
+  @Test
+  void verify_shouldNotUseUpLastAttempt_whenCodeIsCorrectAfterFourWrongGuesses() {
+    String code = store.issue(USER, OtpPurpose.PASSWORD_RESET);
+    String wrong = wrongCodeFor(code);
+    for (int i = 0; i < 4; i++) {
+      assertThat(store.verify(USER, OtpPurpose.PASSWORD_RESET, wrong)).isFalse();
+    }
+
+    assertThat(store.verify(USER, OtpPurpose.PASSWORD_RESET, code)).isTrue();
+    assertThat(store.verifyAndConsume(USER, OtpPurpose.PASSWORD_RESET, code)).isTrue();
+  }
+
+  @Test
+  void verify_shouldNotForgiveEarlierWrongGuesses_whenCodeIsCorrect() {
+    String code = store.issue(USER, OtpPurpose.PASSWORD_RESET);
+    String wrong = wrongCodeFor(code);
+    for (int i = 0; i < 4; i++) {
+      store.verify(USER, OtpPurpose.PASSWORD_RESET, wrong);
+    }
+    store.verify(USER, OtpPurpose.PASSWORD_RESET, code);
+
+    store.verify(USER, OtpPurpose.PASSWORD_RESET, wrong);
+
+    assertThat(store.verifyAndConsume(USER, OtpPurpose.PASSWORD_RESET, code)).isFalse();
+  }
+
+  @Test
+  void verify_shouldShareAttemptLimitWithVerifyAndConsume() {
+    String code = store.issue(USER, OtpPurpose.PASSWORD_RESET);
+    String wrong = wrongCodeFor(code);
+
+    for (int i = 0; i < 3; i++) {
+      store.verify(USER, OtpPurpose.PASSWORD_RESET, wrong);
+    }
+    for (int i = 0; i < 2; i++) {
+      store.verifyAndConsume(USER, OtpPurpose.PASSWORD_RESET, wrong);
+    }
+
+    assertThat(store.verify(USER, OtpPurpose.PASSWORD_RESET, code)).isFalse();
+    assertThat(store.verifyAndConsume(USER, OtpPurpose.PASSWORD_RESET, code)).isFalse();
+  }
+
+  @Test
+  void verify_shouldFail_whenCodeIsMissingOrBelongsToAnotherPurpose() {
+    String code = store.issue(USER, OtpPurpose.EMAIL_VERIFICATION);
+
+    assertThat(store.verify(USER, OtpPurpose.PASSWORD_RESET, code)).isFalse();
+    assertThat(store.verify(USER, OtpPurpose.EMAIL_VERIFICATION, null)).isFalse();
+  }
+
+  @Test
+  void verify_shouldNotExtendLifetime_whenCodeIsCorrect() {
+    String code = store.issue(USER, OtpPurpose.PASSWORD_RESET);
+
+    advance(Duration.ofMinutes(9));
+    assertThat(store.verify(USER, OtpPurpose.PASSWORD_RESET, code)).isTrue();
+    advance(Duration.ofMinutes(2));
+
+    assertThat(store.verify(USER, OtpPurpose.PASSWORD_RESET, code)).isFalse();
+    assertThat(store.verifyAndConsume(USER, OtpPurpose.PASSWORD_RESET, code)).isFalse();
+  }
+
+  @Test
+  void verify_shouldAcceptEveryCorrectCheck_whenMixedWithWrongGuessesInParallel() throws Exception {
+    String code = store.issue(USER, OtpPurpose.PASSWORD_RESET);
+    String wrong = wrongCodeFor(code);
+
+    // Four wrong guesses are below the limit, so no correct check may be refused because of them.
+    int successes =
+        countSuccesses(
+            100, i -> store.verify(USER, OtpPurpose.PASSWORD_RESET, i % 25 == 0 ? wrong : code));
+
+    assertThat(successes).isEqualTo(96);
+    assertThat(store.verifyAndConsume(USER, OtpPurpose.PASSWORD_RESET, code)).isTrue();
+  }
+
+  @Test
+  void verify_shouldDestroyCode_whenWrongGuessesArriveInParallel() throws Exception {
+    String code = store.issue(USER, OtpPurpose.PASSWORD_RESET);
+    String wrong = wrongCodeFor(code);
+
+    int successes = countSuccesses(200, i -> store.verify(USER, OtpPurpose.PASSWORD_RESET, wrong));
+
+    assertThat(successes).isZero();
+    assertThat(store.verifyAndConsume(USER, OtpPurpose.PASSWORD_RESET, code)).isFalse();
   }
 
   @Test

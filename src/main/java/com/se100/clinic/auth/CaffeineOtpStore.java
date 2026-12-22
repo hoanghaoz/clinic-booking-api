@@ -8,7 +8,6 @@ import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.time.Duration;
-import java.util.concurrent.atomic.AtomicInteger;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -73,27 +72,38 @@ class CaffeineOtpStore implements OtpStore {
   }
 
   @Override
+  public boolean verify(long userId, OtpPurpose purpose, String code) {
+    return check(userId, purpose, code, false);
+  }
+
+  @Override
   public boolean verifyAndConsume(long userId, OtpPurpose purpose, String code) {
+    return check(userId, purpose, code, true);
+  }
+
+  private boolean check(long userId, OtpPurpose purpose, String code, boolean consume) {
     String key = key(userId, purpose);
     Entry entry = codes.getIfPresent(key);
     if (entry == null || code == null) {
       return false;
     }
-    // Counted before comparing, so guesses made in parallel cannot get past the limit.
-    int attempt = entry.attempts.incrementAndGet();
-    if (attempt > maxAttempts) {
-      codes.asMap().remove(key, entry);
+    byte[] submitted = hash(userId, purpose, code);
+    // One guess at a time per code, so parallel guesses cannot get past the limit and a correct
+    // check never has to take an attempt, not even briefly.
+    synchronized (entry) {
+      // It may have been used, destroyed or replaced while this caller waited for the lock.
+      if (codes.getIfPresent(key) != entry) {
+        return false;
+      }
+      if (MessageDigest.isEqual(entry.hash, submitted)) {
+        return !consume || codes.asMap().remove(key, entry);
+      }
+      entry.wrongGuesses++;
+      if (entry.wrongGuesses >= maxAttempts) {
+        codes.asMap().remove(key, entry);
+      }
       return false;
     }
-    boolean matches = MessageDigest.isEqual(entry.hash, hash(userId, purpose, code));
-    if (matches) {
-      // Only one concurrent caller can remove this exact entry, so a code works once.
-      return codes.asMap().remove(key, entry);
-    }
-    if (attempt >= maxAttempts) {
-      codes.asMap().remove(key, entry);
-    }
-    return false;
   }
 
   @Override
@@ -123,7 +133,9 @@ class CaffeineOtpStore implements OtpStore {
    */
   private static final class Entry {
     final byte[] hash;
-    final AtomicInteger attempts = new AtomicInteger();
+
+    /** Guarded by this entry's monitor. */
+    int wrongGuesses;
 
     Entry(byte[] hash) {
       this.hash = hash;

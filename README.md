@@ -58,19 +58,32 @@ nhánh) — xem mô tả nghiệp vụ đầy đủ ở [`docs/de-tai.md`](docs/
 
 3. **Bật Postgres + Mailpit + RabbitMQ:**
    ```bash
-   docker compose up -d postgres mailpit message-queue
+   make stack
    ```
    - Postgres: `localhost:5432` (user/pass mặc định: `clinic`/`clinic`, DB `clinic_booking`).
    - Mailpit Web UI (xem email "đã gửi"): http://localhost:8025
+     Muốn gửi email thật thì đặt `MAIL_SMTP_AUTH`, `MAIL_SMTP_STARTTLS` và các biến `MAIL_*` như
+     ghi trong `.env.example`.
    - RabbitMQ: AMQP `localhost:5672`, Web UI http://localhost:15672 (`clinic`/`clinic`). Thông
      báo xác nhận lịch đi qua RabbitMQ (xem
      [sơ đồ outbox](docs/sequence-diagrams.md#5-gửi-thông-báo-xác-nhận-qua-outbox)).
-   - Phải nêu tên 3 service: `docker compose up -d` không kèm tên còn build và chạy thêm container
+   - Target chỉ bật 3 service hạ tầng, không build hoặc chạy container `clinic-api`.
+   - Nếu không dùng Make, phải nêu tên 3 service: `docker compose up -d` không kèm tên còn build và chạy thêm container
      `clinic-api` ở cổng 8080, trùng với `./gradlew bootRun`.
    - Cổng 5432 đã bị chiếm (vd. máy đang có Postgres khác)? Xem
      [Xử lý sự cố thường gặp](#xử-lý-sự-cố-thường-gặp).
 
-4. **Build & chạy app:**
+4. **(Tuỳ chọn) Làm mới dữ liệu demo local:**
+   Dừng `./gradlew bootRun` trước nếu ứng dụng đang chạy.
+   ```bash
+   make clean-demo CONFIRM=1
+   ```
+   Lệnh này xoá dữ liệu nghiệp vụ hiện có trong database Docker Compose rồi chạy lại seed demo.
+   Tài khoản, hồ sơ bác sĩ, hồ sơ nhân viên và ca khám chuẩn được giữ; token đăng nhập bị thu hồi,
+   phân công nhân viên vào cơ sở bị xoá và cần cấu hình lại. **Chỉ dùng với database local**;
+   không chạy trên database dùng chung hoặc production. Lệnh không xoá Docker volume.
+
+5. **Build & chạy app:**
    ```bash
    ./gradlew bootRun
    ```
@@ -79,7 +92,7 @@ nhánh) — xem mô tả nghiệp vụ đầy đủ ở [`docs/de-tai.md`](docs/
    migration`). Git hooks KHÔNG cài ở bước này — chúng chỉ được cài bởi `./gradlew build`
    hoặc `npx lefthook install` (xem [Git hooks (Lefthook)](#git-hooks-lefthook)).
 
-5. **Kiểm tra:**
+6. **Kiểm tra:**
    - Health check: http://localhost:9091/actuator/health → JSON có `"status":"UP"`
    - Swagger UI: http://localhost:8080/swagger-ui.html
    - OpenAPI spec (JSON): http://localhost:8080/v3/api-docs
@@ -100,6 +113,8 @@ nhánh) — xem mô tả nghiệp vụ đầy đủ ở [`docs/de-tai.md`](docs/
 | `./gradlew checkstyleMain checkstyleTest` | Xem cảnh báo style (không fail build) |
 | `./gradlew jacocoTestReport` | Sinh report coverage tại `build/reports/jacoco/test/html` |
 | `./gradlew installGitHooks` | Cài lại Git hooks bằng tay nếu cần |
+| `make stack` | Bật Postgres + Mailpit + RabbitMQ cho local dev, không chạy `clinic-api` |
+| `make clean-demo CONFIRM=1` | Xoá dữ liệu nghiệp vụ local và seed lại, giữ tài khoản/bác sĩ/nhân viên |
 | `docker compose up -d postgres mailpit message-queue` | Bật Postgres + Mailpit + RabbitMQ (hạ tầng cho `bootRun`) |
 | `docker compose down` | Tắt các container (giữ lại data, xem `-v` để xoá luôn data) |
 | `scripts/db/generate-ddl.sh` | Sinh DDL nháp từ entity ra `build/schema/generated-ddl.sql` (cần Docker, không đụng DB dev) — xem [quy ước migration](docs/conventions/database-migrations.md) |
@@ -173,13 +188,13 @@ Tên package là cột đầu. Chi tiết endpoint cho FE nằm ở [`docs/FE-gu
 | `facility` | Cơ sở, phòng chức năng | [API quản lý cơ sở và phòng](docs/facility-api.md) |
 | `catalog` | Hạng mục y tế, gói khám có phiên bản | Chạy được, xem [`catalog.md`](docs/FE-guide/catalog.md) |
 | `schedule` | Lịch làm việc, ca, slot, tìm giờ trống, hàng đợi bác sĩ | [Schedule API](docs/schedule-api.md) |
-| `appointment` | Đặt lịch online và tại quầy, phiếu QR, giữ chỗ khi chờ cọc, hủy, đổi lịch, vắng hẹn | [API đặt lịch](docs/booking-api.md), [quản lý lịch hẹn](docs/appointment-management-api.md). Chưa có danh sách chờ |
+| `appointment` | Đặt lịch online và tại quầy, phiếu QR, giữ chỗ khi chờ cọc, hủy, đổi lịch, vắng hẹn | [API đặt lịch](docs/booking-api.md), [quản lý lịch hẹn](docs/appointment-management-api.md), [danh sách chờ](docs/waitlist-api.md) (WAIT-01–03) |
 | `reception` | Tra cứu, tiếp nhận, phiếu khám, phân luồng phòng | [API tiếp nhận](docs/reception-api.md) |
 | `examination` | Khám, chỉ định phát sinh, kết quả cận lâm sàng, phiếu kết quả, đơn thuốc, bệnh nhân xem kết quả | [API khám bệnh](docs/examination-api.md), [`examinations.md`](docs/FE-guide/examinations.md). Lượt khám chưa tự chuyển `COMPLETED` |
 | `payment` | Tiền cọc qua VNPAY (trang thanh toán, IPN, hỏi lại kết quả, hoàn tiền), hóa đơn | [`payments.md`](docs/FE-guide/payments.md). Chưa chạy thử với sandbox VNPAY. Chưa có thanh toán chi phí khám, quyết toán |
 | `violation` | Vắng hẹn, vi phạm chuẩn bị, khóa đặt lịch online | Ghi vi phạm và khóa có code. [Quản lý vi phạm](docs/violation-management-api.md). Job quét vắng hẹn cuối ngày mới là khung |
 | `company` | Doanh nghiệp, hợp đồng, nhập danh sách khám, xếp lịch HR | [Company API](docs/company-api.md) |
-| `notification` | Email + in-app (không dùng Zalo/SMS), hộp thư của bệnh nhân | Chạy được. Mới gửi xác nhận lịch, thẻ sắp hết hạn, khóa đặt lịch |
+| `notification` | Email + in-app (không dùng Zalo/SMS), hộp thư của bệnh nhân | Chạy được. Mới gửi xác nhận lịch, lời mời từ danh sách chờ, thẻ sắp hết hạn, khóa đặt lịch |
 | `outbox` | Ghi message cùng transaction rồi gửi sang RabbitMQ, thử lại khi lỗi | Dùng cho thông báo xác nhận lịch |
 | `assistant` | Trợ lý AI hỏi đáp và gợi ý giờ trống | [`assistant.md`](docs/FE-guide/assistant.md). Chưa chạy với AI thật |
 | `metric` | Đếm job lỗi, backlog outbox và hoàn tiền cho Prometheus | Cấu hình ở [`monitoring/`](monitoring/) |
@@ -423,7 +438,7 @@ Những vấn đề kiến trúc CHƯA chốt, cả nhóm cần bàn khi triển
    `ScheduleService.lockForBooking` rồi gọi `AppointmentReservationService.reserve/release/move`
    trong cùng transaction, unique index `appointment_slots(slot_id) WHERE released_at IS NULL` chặn
    trùng slot. Khi đổi ca/giờ, `move` tự khóa cả hai ca theo thứ tự ID, không khóa riêng một ca
-   trước khi gọi. Còn mở: danh sách chờ (waitlist), tự chuyển lượt khám và lịch hẹn sang
+   trước khi gọi. Còn mở: tự chuyển lượt khám và lịch hẹn sang
    `COMPLETED`, thanh toán chi phí khám và xuất hóa đơn. Xem
    [mục chưa nối vào luồng](docs/sequence-diagrams.md#9-chưa-nối-vào-luồng).
 2. **Mã hoá CCCD/hộ chiếu** (module `patient`): xem đề xuất sơ bộ ở mục

@@ -7,10 +7,10 @@ import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 
 import com.se100.clinic.AbstractIntegrationTest;
+import com.se100.clinic.shared.mail.Mail;
+import com.se100.clinic.shared.mail.MailService;
 import java.util.Map;
 import java.util.UUID;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -19,8 +19,6 @@ import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.mail.SimpleMailMessage;
-import org.springframework.mail.javamail.JavaMailSenderImpl;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
@@ -34,12 +32,10 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
       "app.security.jwt.secret=test-only-random-key-0123456789-abcdef"
     })
 class EmailVerificationIntegrationTest extends AbstractIntegrationTest {
-  private static final Pattern CODE = Pattern.compile("\\b(\\d{6})\\b");
 
   @Autowired private JdbcTemplate jdbc;
 
-  // The implementation class: the actuator mail health check needs a JavaMailSenderImpl bean.
-  @MockitoBean private JavaMailSenderImpl mailSender;
+  @MockitoBean private MailService mailService;
 
   private ResponseEntity<Map<String, Object>> post(String path, Object body) {
     return restTemplate.exchange(
@@ -56,13 +52,11 @@ class EmailVerificationIntegrationTest extends AbstractIntegrationTest {
 
   /** The mail is sent on another thread after commit, so wait for it. */
   private String codeSentTo(String email, int mailsSoFar) {
-    ArgumentCaptor<SimpleMailMessage> sent = ArgumentCaptor.forClass(SimpleMailMessage.class);
-    verify(mailSender, timeout(5000).times(mailsSoFar)).send(sent.capture());
-    SimpleMailMessage last = sent.getAllValues().getLast();
-    assertThat(last.getTo()).containsExactly(email);
-    Matcher matcher = CODE.matcher(last.getText());
-    assertThat(matcher.find()).isTrue();
-    return matcher.group(1);
+    ArgumentCaptor<Mail> sent = ArgumentCaptor.forClass(Mail.class);
+    verify(mailService, timeout(5000).times(mailsSoFar)).send(sent.capture());
+    Mail last = sent.getAllValues().getLast();
+    assertThat(last.to()).isEqualTo(email);
+    return last.code();
   }
 
   @Test
@@ -124,6 +118,6 @@ class EmailVerificationIntegrationTest extends AbstractIntegrationTest {
     assertThat(unknown.getStatusCode().value()).isEqualTo(204);
     assertThat(tooSoon.getStatusCode().value()).isEqualTo(204);
     // Neither request caused another mail: the registration mail is still the only one.
-    verify(mailSender, after(1000).times(1)).send(any(SimpleMailMessage.class));
+    verify(mailService, after(1000).times(1)).send(any(Mail.class));
   }
 }

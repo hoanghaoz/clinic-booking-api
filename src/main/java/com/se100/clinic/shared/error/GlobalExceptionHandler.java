@@ -68,7 +68,9 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
   @ExceptionHandler(BusinessException.class)
   public ProblemDetail handleBusiness(BusinessException ex) {
-    return problem(ex.getErrorCode(), ex.getMessage(), ex.getViolations());
+    ProblemDetail problem = problem(ex.getErrorCode(), ex.getMessage(), ex.getViolations());
+    ex.getProperties().forEach(problem::setProperty);
+    return problem;
   }
 
   /**

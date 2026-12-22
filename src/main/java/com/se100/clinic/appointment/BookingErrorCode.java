@@ -14,7 +14,11 @@ enum BookingErrorCode implements ErrorCode {
   BOOKING_SPECIALTY_MISMATCH(HttpStatus.CONFLICT),
   BOOKING_SCHEDULE_CHANGED(HttpStatus.CONFLICT),
   APPOINTMENT_OVERLAP(HttpStatus.CONFLICT),
-  APPOINTMENT_OTHER_CLINIC_SAME_SHIFT(HttpStatus.CONFLICT);
+  APPOINTMENT_OTHER_CLINIC_SAME_SHIFT(HttpStatus.CONFLICT),
+  /** The doctor's follow-up lies further ahead than the follow-up limit. */
+  FOLLOWUP_TOO_FAR(HttpStatus.BAD_REQUEST),
+  /** The doctor has no free window at the chosen time. */
+  FOLLOWUP_SLOT_UNAVAILABLE(HttpStatus.CONFLICT);
 
   private final HttpStatus status;
 

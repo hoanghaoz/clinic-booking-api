@@ -7,6 +7,8 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.se100.clinic.shared.mail.Mail;
+import com.se100.clinic.shared.mail.MailService;
 import java.time.Duration;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -15,35 +17,31 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.mail.MailSendException;
-import org.springframework.mail.SimpleMailMessage;
-import org.springframework.mail.javamail.JavaMailSender;
 
 @ExtendWith(MockitoExtension.class)
 class AuthMailListenerTest {
   @Mock private OtpStore otpStore;
-  @Mock private JavaMailSender mailSender;
+  @Mock private MailService mailService;
 
   private AuthMailListener listener;
 
   @BeforeEach
   void setUp() {
-    listener =
-        new AuthMailListener(otpStore, mailSender, "no-reply@clinic.test", Duration.ofMinutes(10));
+    listener = new AuthMailListener(otpStore, mailService, Duration.ofMinutes(10));
   }
 
   @Test
-  void send_shouldMailTheIssuedCode_whenVerifyingEmail() {
+  void send_shouldPutTheIssuedCodeInSubjectAndCodeBox_whenVerifyingEmail() {
     when(otpStore.issue(5L, OtpPurpose.EMAIL_VERIFICATION)).thenReturn("123456");
 
     listener.send(new OtpRequested(5L, "patient@example.com", OtpPurpose.EMAIL_VERIFICATION));
 
-    ArgumentCaptor<SimpleMailMessage> sent = ArgumentCaptor.forClass(SimpleMailMessage.class);
-    verify(mailSender).send(sent.capture());
-    SimpleMailMessage message = sent.getValue();
-    assertThat(message.getFrom()).isEqualTo("no-reply@clinic.test");
-    assertThat(message.getTo()).containsExactly("patient@example.com");
-    assertThat(message.getSubject()).isEqualTo("Mã xác minh email");
-    assertThat(message.getText()).contains("123456").contains("10 phút");
+    Mail mail = sentMail();
+    assertThat(mail.to()).isEqualTo("patient@example.com");
+    assertThat(mail.subject()).isEqualTo("123456 là mã xác minh email của bạn");
+    assertThat(mail.heading()).isEqualTo("Xác minh email");
+    assertThat(mail.code()).isEqualTo("123456");
+    assertThat(mail.note()).contains("10 phút");
   }
 
   @Test
@@ -52,21 +50,27 @@ class AuthMailListenerTest {
 
     listener.send(new OtpRequested(5L, "patient@example.com", OtpPurpose.PASSWORD_RESET));
 
-    ArgumentCaptor<SimpleMailMessage> sent = ArgumentCaptor.forClass(SimpleMailMessage.class);
-    verify(mailSender).send(sent.capture());
-    assertThat(sent.getValue().getSubject()).isEqualTo("Mã đặt lại mật khẩu");
-    assertThat(sent.getValue().getText()).contains("654321");
+    Mail mail = sentMail();
+    assertThat(mail.subject()).isEqualTo("654321 là mã đặt lại mật khẩu của bạn");
+    assertThat(mail.heading()).isEqualTo("Đặt lại mật khẩu");
+    assertThat(mail.code()).isEqualTo("654321");
   }
 
   @Test
   void send_shouldNotThrow_whenMailServerFails() {
     when(otpStore.issue(5L, OtpPurpose.PASSWORD_RESET)).thenReturn("654321");
-    doThrow(new MailSendException("smtp down")).when(mailSender).send(any(SimpleMailMessage.class));
+    doThrow(new MailSendException("smtp down")).when(mailService).send(any(Mail.class));
 
     assertThatCode(
             () ->
                 listener.send(
                     new OtpRequested(5L, "patient@example.com", OtpPurpose.PASSWORD_RESET)))
         .doesNotThrowAnyException();
+  }
+
+  private Mail sentMail() {
+    ArgumentCaptor<Mail> sent = ArgumentCaptor.forClass(Mail.class);
+    verify(mailService).send(sent.capture());
+    return sent.getValue();
   }
 }

@@ -35,6 +35,7 @@ public class SecurityConfig {
     "/api/v1/auth/verify-email",
     "/api/v1/auth/resend-verification",
     "/api/v1/auth/forgot-password",
+    "/api/v1/auth/verify-reset-code",
     "/api/v1/auth/reset-password",
     "/api/v1/auth/login",
     "/api/v1/auth/refresh",
@@ -96,6 +97,7 @@ public class SecurityConfig {
               auth.requestMatchers(PUBLIC_ENDPOINTS).permitAll();
               auth.requestMatchers("/api/v1/appointments", "/api/v1/appointments/**")
                   .authenticated();
+              auth.requestMatchers("/api/v1/waitlists", "/api/v1/waitlists/**").authenticated();
               auth.requestMatchers("/api/v1/companies", "/api/v1/companies/**").authenticated();
               // VNPAY's servers have no token, and the browser coming back from VNPAY may have lost
               // its session. Both calls are checked by their signature.

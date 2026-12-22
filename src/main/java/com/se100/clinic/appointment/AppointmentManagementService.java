@@ -7,9 +7,11 @@ import com.se100.clinic.appointment.AppointmentManagementDtos.DeskBookingRequest
 import com.se100.clinic.appointment.AppointmentManagementDtos.Detail;
 import com.se100.clinic.appointment.AppointmentManagementDtos.Group;
 import com.se100.clinic.appointment.AppointmentManagementDtos.Summary;
+import com.se100.clinic.appointment.AppointmentSlotReleased.ReleaseCause;
 import com.se100.clinic.appointment.enums.AppointmentAction;
 import com.se100.clinic.appointment.enums.AppointmentActor;
 import com.se100.clinic.appointment.enums.AppointmentStatus;
+import com.se100.clinic.appointment.enums.WaitlistStatus;
 import com.se100.clinic.employee.StaffService;
 import com.se100.clinic.patient.PatientBookingService;
 import com.se100.clinic.patient.PatientBookingService.BookingProfile;
@@ -44,6 +46,7 @@ import org.springframework.transaction.annotation.Transactional;
 class AppointmentManagementService {
   private final AppointmentManagementQueries queries;
   private final AppointmentRepository appointments;
+  private final AppointmentWaitlistRepository waitlists;
   private final AppointmentBookingService booking;
   private final AppointmentReservationService reservations;
   private final PatientBookingService patients;
@@ -59,6 +62,7 @@ class AppointmentManagementService {
   AppointmentManagementService(
       AppointmentManagementQueries queries,
       AppointmentRepository appointments,
+      AppointmentWaitlistRepository waitlists,
       AppointmentBookingService booking,
       AppointmentReservationService reservations,
       PatientBookingService patients,
@@ -72,6 +76,7 @@ class AppointmentManagementService {
       @Value("${app.timezone}") String timezone) {
     this.queries = queries;
     this.appointments = appointments;
+    this.waitlists = waitlists;
     this.booking = booking;
     this.reservations = reservations;
     this.patients = patients;
@@ -203,6 +208,8 @@ class AppointmentManagementService {
     // Staff cancel for the clinic unless they say the patient asked for it.
     boolean byClinic =
         atDesk && (clinicLeave || !Boolean.TRUE.equals(request.requestedByPatient()));
+    Instant oldStartAt = current.getStartAt();
+    Instant oldEndAt = current.getEndAt();
     AppointmentHistory history =
         before(current, employee, clinicLeave ? leaveReason : request.reason());
     switch (request.action()) {
@@ -260,11 +267,26 @@ class AppointmentManagementService {
     em.persist(history);
     em.flush();
     if (clinicLeave) operations.notifyLeaveChange(current, history, leaveReason);
-    if (request.action() == Action.CANCEL) {
+    if (request.action() == Action.CONFIRM) {
+      waitlists.transitionOfferedByAppointmentId(current.getId(), WaitlistStatus.BOOKED, now);
+    } else if (request.action() == Action.CANCEL) {
+      boolean wasWaitlistOffer =
+          waitlists.transitionOfferedByAppointmentId(current.getId(), WaitlistStatus.CANCELLED, now)
+              > 0;
       // The clinic returns the whole deposit whatever the policy says about the patient.
       int refundPercent = byClinic ? 100 : late ? 0 : queries.refundPercent(current.getId());
       events.publishEvent(
           new AppointmentCancelled(current.getId(), history.getId(), byClinic, refundPercent));
+      // Do not auto-cascade when declining a waitlist HELD offer (EXT-06 belongs to Sprint 5).
+      if (!wasWaitlistOffer) {
+        events.publishEvent(
+            new AppointmentSlotReleased(
+                current.getId(), oldSchedule, oldStartAt, oldEndAt, ReleaseCause.CANCELLED));
+      }
+    } else if (request.action() == Action.RESCHEDULE) {
+      events.publishEvent(
+          new AppointmentSlotReleased(
+              current.getId(), oldSchedule, oldStartAt, oldEndAt, ReleaseCause.RESCHEDULED));
     }
   }
 

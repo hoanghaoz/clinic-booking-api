@@ -1,5 +1,6 @@
 package com.se100.clinic.examination;
 
+import com.se100.clinic.examination.ExaminationDtos.CloseCheck;
 import com.se100.clinic.examination.ExaminationDtos.CloseResponse;
 import com.se100.clinic.examination.ExaminationDtos.PatientHistoryResponse;
 import com.se100.clinic.examination.ExaminationDtos.QueueItem;
@@ -152,13 +153,30 @@ class ExaminationController {
     return ApiResult.of(closing.settlement(publicId, actor.doctor(authentication).doctorId()));
   }
 
+  @GetMapping("/{publicId}/close-check")
+  @Operation(
+      summary = "Kiểm tra điều kiện đóng hồ sơ",
+      description =
+          "`ready` khi mọi chỉ định đã có kết quả đã duyệt hoặc đã hoãn, phiếu kết quả và tư vấn"
+              + " đã phát hành và bệnh nhân không còn nợ. Ngược lại `missing` liệt kê từng phần"
+              + " còn thiếu. Lượt khám đã đóng trả 409 VISIT_CLOSED.")
+  @ApiResponse(
+      responseCode = "403",
+      description = FORBIDDEN_AND_CONFLICT,
+      content =
+          @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.ERROR_SCHEMA)))
+  ApiResult<CloseCheck> closeCheck(Authentication authentication, @PathVariable UUID publicId) {
+    return ApiResult.of(closing.closeCheck(publicId, actor.doctor(authentication).doctorId()));
+  }
+
   @PostMapping("/{publicId}/close")
   @Operation(
       summary = "Đóng hồ sơ khám",
       description =
           "Chuyển lượt khám và lịch hẹn sang COMPLETED; sau đó hồ sơ chỉ đọc. Chỉ đóng được khi"
-              + " bệnh nhân không còn nợ: còn phải thu thì trả 409 VISIT_UNSETTLED và lượt khám"
-              + " giữ nguyên. Nếu phòng khám đang giữ dư tiền (REFUND_DUE) thì vẫn đóng và"
+              + " mọi chỉ định đã có kết quả hoặc đã hoãn, phiếu kết quả và tư vấn đã phát hành và"
+              + " bệnh nhân không còn nợ; thiếu thì trả 409 VISIT_NOT_READY kèm `missing` và lượt"
+              + " khám giữ nguyên. Đóng thành công phát sự kiện VisitCompleted đúng một lần. Nếu phòng khám đang giữ dư tiền (REFUND_DUE) thì vẫn đóng và"
               + " `settlement` cho biết số cần trả lại.")
   @ApiResponse(
       responseCode = "403",
@@ -168,7 +186,7 @@ class ExaminationController {
   @ApiResponse(
       responseCode = "409",
       description =
-          "VISIT_UNSETTLED — bệnh nhân còn phải trả; VISIT_CLOSED — lượt khám đã đóng hồ sơ",
+          "VISIT_NOT_READY — còn thiếu điều kiện (xem `missing`); VISIT_CLOSED — đã đóng hồ sơ",
       content =
           @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.ERROR_SCHEMA)))
   ApiResult<CloseResponse> close(Authentication authentication, @PathVariable UUID publicId) {
