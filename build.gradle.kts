@@ -47,6 +47,8 @@ dependencies {
 	implementation("org.flywaydb:flyway-database-postgresql")
 	implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:3.1.1")
 	implementation("com.google.zxing:core:3.5.4")
+	// PDF of the visit report (EXAM-10); LGPL/MPL, no native code.
+	implementation("com.github.librepdf:openpdf:4.0.1")
 	// In-memory store for one-time email codes (see auth/OtpStore).
 	implementation("com.github.ben-manes.caffeine:caffeine")
 	// One starter per provider; spring.ai.model.chat picks the one that runs.
