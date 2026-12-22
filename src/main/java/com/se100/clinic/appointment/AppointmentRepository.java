@@ -72,6 +72,12 @@ interface AppointmentRepository extends JpaRepository<Appointment, Long> {
 
   Optional<Appointment> findByPublicId(UUID publicId);
 
+  /** The live follow-up appointment of a visit; a cancelled or expired one does not count. */
+  @Query(
+      "select a from Appointment a where a.followupVisitId = :visitId "
+          + "and a.status not in ('CANCELLED', 'EXPIRED', 'NO_SHOW')")
+  Optional<Appointment> findLiveFollowup(Long visitId);
+
   /** Found by the code the patient is given, which is stored in upper case. */
   Optional<Appointment> findByCode(String code);
 

@@ -224,7 +224,23 @@ public class AppointmentBookingService {
   }
 
   private Ticket book(BookingProfile patient, Long staffId, CreateRequest request) {
-    return book(patient, staffId, request, null);
+    return book(patient, staffId, request, null, null);
+  }
+
+  /** Terms of a follow-up booked by the doctor of a visit, taken from the visit's appointment. */
+  record FollowupTerms(
+      Long visitId, Long packageVersionId, Long serviceId, String note, Long maxAdvanceDays) {}
+
+  /**
+   * A follow-up appointment made by the doctor (EXAM-08). It takes the normal booking path with
+   * three differences: no personal 30-day limit (the caller's limit applies), no deposit and no
+   * online-booking restriction, since the clinic itself asks the patient to come back.
+   */
+  @Transactional
+  Ticket bookFollowup(Long patientId, CreateRequest request, FollowupTerms terms) {
+    BookingProfile patient =
+        patients.lockForPatient(patientId).orElseThrow(AppointmentBookingService::profileRequired);
+    return book(effectiveProfile(patient), null, request, null, terms);
   }
 
   /**
@@ -262,7 +278,8 @@ public class AppointmentBookingService {
             null,
             null,
             null),
-        terms);
+        terms,
+        null);
   }
 
   @Transactional(readOnly = true)
@@ -271,15 +288,21 @@ public class AppointmentBookingService {
   }
 
   private Ticket book(
-      BookingProfile patient, Long staffId, CreateRequest request, BookingTerms corporate) {
+      BookingProfile patient,
+      Long staffId,
+      CreateRequest request,
+      BookingTerms corporate,
+      FollowupTerms followup) {
     Product product =
-        corporate == null
-            ? lockProduct(request)
-            : catalog.lockContractPackage(corporate.packageVersionId());
+        followup != null
+            ? lockFollowupProduct(followup)
+            : corporate == null
+                ? lockProduct(request)
+                : catalog.lockContractPackage(corporate.packageVersionId());
     BookingSchedule booking = schedules.lockForBooking(request.schedulePublicId());
     ScheduleResponse schedule = booking.schedule();
     Instant now = Instant.now();
-    if (staffId == null && corporate == null) {
+    if (staffId == null && corporate == null && followup == null) {
       requireOnlineBooking(patient, now);
     }
     if (!schedule.clinicId().equals(request.clinicId())
@@ -291,7 +314,16 @@ public class AppointmentBookingService {
       throw new BusinessException(BookingErrorCode.BOOKING_START_IN_PAST, "Giờ khám đã qua");
     }
     LocalDate visitDate = request.startAt().atZone(clock.getZone()).toLocalDate();
-    if (corporate == null && visitDate.isAfter(lastBookableDate(patient, now))) {
+    if (followup != null
+        && visitDate.isAfter(
+            now.atZone(clock.getZone()).toLocalDate().plusDays(followup.maxAdvanceDays()))) {
+      throw new BusinessException(
+          BookingErrorCode.FOLLOWUP_TOO_FAR,
+          "Chỉ được hẹn tái khám trước tối đa " + followup.maxAdvanceDays() + " ngày");
+    }
+    if (corporate == null
+        && followup == null
+        && visitDate.isAfter(lastBookableDate(patient, now))) {
       throw new BusinessException(
           BookingErrorCode.BOOKING_DATE_LIMIT,
           "Bệnh nhân cá nhân chỉ được đặt trước tối đa 30 ngày");
@@ -322,10 +354,16 @@ public class AppointmentBookingService {
     appointment.setServiceId(product.serviceId());
     appointment.setStartAt(request.startAt());
     appointment.setEndAt(endAt);
+    if (followup != null) {
+      appointment.setFollowupVisitId(followup.visitId());
+      appointment.setNote(followup.note());
+    }
     appointment.setSource(
         corporate != null
             ? AppointmentSource.COMPANY
-            : staffId == null ? AppointmentSource.ONLINE : AppointmentSource.FRONT_DESK);
+            : staffId == null && followup == null
+                ? AppointmentSource.ONLINE
+                : AppointmentSource.FRONT_DESK);
     appointment.setCreatedByStaffId(staffId);
     appointment.setPriceSnapshot(
         corporate == null
@@ -340,7 +378,7 @@ public class AppointmentBookingService {
     }
     appointment.setPreparationSnapshot(product.instruction());
     appointment.setCancellationPolicySnapshot(CANCELLATION_POLICY);
-    if (staffId == null && corporate == null) {
+    if (staffId == null && corporate == null && followup == null) {
       holdForDeposit(appointment, now);
     }
     appointments.save(appointment);
@@ -412,6 +450,17 @@ public class AppointmentBookingService {
       appointment.setDepositRequired(deposit);
       appointment.setHoldExpiresAt(properties.holdExpiresAt(now, appointment.getStartAt()));
     }
+  }
+
+  /** A follow-up keeps the product of the visit it follows, at the version already booked. */
+  private Product lockFollowupProduct(FollowupTerms followup) {
+    if (followup.packageVersionId() != null) {
+      return catalog.lockContractPackage(followup.packageVersionId());
+    }
+    if (followup.serviceId() != null) {
+      return catalog.lockServiceByIdForWaitlist(followup.serviceId());
+    }
+    throw invalidProduct();
   }
 
   private Product lockProduct(CreateRequest request) {
@@ -522,11 +571,14 @@ public class AppointmentBookingService {
     AppointmentHistory history = new AppointmentHistory();
     history.setAppointment(appointment);
     history.setAction(AppointmentAction.CREATED);
-    history.setActor(
+    boolean bySystem =
         appointment.getSource() == AppointmentSource.COMPANY
+            || appointment.getFollowupVisitId() != null;
+    history.setActor(
+        bySystem
             ? AppointmentActor.SYSTEM
             : staffId == null ? AppointmentActor.PATIENT : AppointmentActor.STAFF);
-    if (staffId == null && appointment.getSource() != AppointmentSource.COMPANY) {
+    if (staffId == null && !bySystem) {
       history.setActorPatientId(appointment.getPatientId());
     }
     history.setActorStaffId(staffId);

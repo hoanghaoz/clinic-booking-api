@@ -378,6 +378,12 @@ public class ScheduleService {
     return new BookingSchedule(schedule.getId(), toResponse(schedule));
   }
 
+  /** The internal id of a schedule, for callers that already read it by public id. */
+  @Transactional(readOnly = true)
+  public Long idOf(UUID publicId) {
+    return requireSchedule(publicId).getId();
+  }
+
   @Transactional(readOnly = true)
   public ScheduleResponse getById(Long id) {
     return scheduleRepository
