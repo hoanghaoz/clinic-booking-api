@@ -180,13 +180,16 @@ public class ClinicalOrderService {
   @Transactional
   public OrderDetail verifyResult(UUID orderPublicId, Long doctorId) {
     LockedOrder order = lock(orderPublicId);
-    VisitAccess.requireOpen(access.requireOwned(order.visitId(), doctorId));
+    var makeup = clinical.makeupVisit(order.id());
+    VisitAccess.requireOpen(access.requireOwned(makeup.orElse(order.visitId()), doctorId));
     if (order.resultStatus() == null) {
       throw new ConflictException(
           ExaminationErrorCode.RESULT_MISSING, "Hạng mục chưa có kết quả để xác minh");
     }
     if (order.resultStatus() == MedicalResultStatus.DRAFT) {
-      clinical.markVerified(order.id(), doctorId, clock.instant());
+      Instant now = clock.instant();
+      clinical.markVerified(order.id(), doctorId, now);
+      if (makeup.isPresent()) clinical.releaseMakeupResultIfIssued(order.id(), now);
     }
     return clinical.orderDetail(order.id()).orElseThrow();
   }
@@ -226,15 +229,16 @@ public class ClinicalOrderService {
 
   /** The visit of the order, after checking the author may write to it. */
   private MedicalVisit authorize(LockedOrder order, ResultAuthor author) {
+    Long visit = clinical.makeupVisit(order.id()).orElse(order.visitId());
     if (author.doctorId() != null) {
-      return access.requireOwned(order.visitId(), author.doctorId());
+      return access.requireOwned(visit, author.doctorId());
     }
     if (!clinical.staffWorksAtOrderClinic(author.staffId(), order.id())) {
       throw new BusinessException(
           ExaminationErrorCode.RESULT_NOT_PERMITTED,
           "Bạn không thuộc cơ sở thực hiện hạng mục này");
     }
-    return access.get(order.visitId());
+    return access.get(visit);
   }
 
   private static void requireValidFile(ResultFile file) {

@@ -47,6 +47,7 @@ class AppointmentBookingIntegrationTest extends AbstractIntegrationTest {
   @Autowired private JwtTokenService jwt;
   @Autowired private ScheduleService schedules;
   @Autowired private AppointmentBookingService booking;
+  @Autowired private AppointmentReminderJob reminders;
 
   @Test
   void bookedPackageReturnsScannableTicketAndKeepsOriginalVersionAndPrice() throws Exception {
@@ -276,6 +277,182 @@ class AppointmentBookingIntegrationTest extends AbstractIntegrationTest {
         fixture.patientId());
     assertThat(request(HttpMethod.POST, BASE, patient, body).getStatusCode().value())
         .isEqualTo(201);
+  }
+
+  @Test
+  void sprint5LeaveAttendanceAndReportRespectClinicAndOwner() {
+    var fixture = ScheduleTestData.create(jdbc);
+    String patient = token("PATIENT", fixture.patientId());
+    String other = token("PATIENT", ScheduleTestData.create(jdbc).patientId());
+    String admin = token("ADMIN", null);
+    String outsider = token("MEDICAL_STAFF", null);
+    String desk = deskAt(fixture.clinicId());
+    var shift = morning(fixture, fixture.workDate(), 12, 8);
+    var body = serviceBooking(shift, insertService(20), shift.startAt());
+    var booked = request(HttpMethod.POST, BASE, patient, body);
+    assertThat(booked.getStatusCode().value()).isEqualTo(201);
+    String id = data(booked).get("publicId").toString();
+    String attendance = BASE + "/me/" + id + "/attendance";
+    assertThat(request(HttpMethod.POST, attendance, other, null).getStatusCode().value())
+        .isEqualTo(403);
+    var confirmed = request(HttpMethod.POST, attendance, patient, null);
+    assertThat(confirmed.getStatusCode().value()).isEqualTo(200);
+    var before = (Map<?, ?>) data(confirmed).get("appointment");
+    assertThat(before.get("attendanceConfirmedAt")).isNotNull();
+    var again = request(HttpMethod.POST, attendance, patient, null);
+    assertThat(((Map<?, ?>) data(again).get("appointment")).get("attendanceConfirmedAt"))
+        .isEqualTo(before.get("attendanceConfirmedAt"));
+
+    var leave = "/api/v1/doctor-schedules/" + shift.publicId() + "/unexpected-leave";
+    var reason = Map.of("reason", "Bác sĩ nghỉ đột xuất");
+    assertThat(request(HttpMethod.POST, leave, outsider, reason).getStatusCode().value())
+        .isEqualTo(403);
+    var marked = request(HttpMethod.POST, leave, desk, reason);
+    assertThat(marked.getStatusCode().value()).isEqualTo(200);
+    assertThat(data(marked).get("reason")).isEqualTo(reason.get("reason"));
+    assertThat((List<?>) data(marked).get("appointments")).hasSize(1);
+    assertThat(schedules.get(shift.publicId()).status().name()).isEqualTo("CLOSED");
+    assertThat(request(HttpMethod.POST, attendance, patient, null).getStatusCode().value())
+        .isEqualTo(409);
+    var cancelled =
+        request(
+            HttpMethod.PATCH,
+            BASE + "/manage/" + id,
+            desk,
+            Map.of("action", "CANCEL", "requestedByPatient", true));
+    assertThat(cancelled.getStatusCode().value()).isEqualTo(200);
+    assertThat(data(cancelled).get("refundEligiblePercent")).isEqualTo(100);
+    String report =
+        "/api/v1/reports/violations?fromDate="
+            + LocalDate.now()
+            + "&toDate="
+            + LocalDate.now()
+            + "&clinicId="
+            + fixture.clinicId();
+    assertThat(request(HttpMethod.GET, report, desk, null).getStatusCode().value()).isEqualTo(403);
+    var generated = request(HttpMethod.GET, report, admin, null);
+    assertThat(generated.getStatusCode().value()).isEqualTo(200);
+    assertThat(((Map<?, ?>) data(generated).get("totals")).get("LATE_CANCELLED")).isEqualTo(0);
+  }
+
+  @Test
+  void sprint5MakeupReservesOnceAtZeroPriceAndCanRebookAfterCancellation() {
+    var fixture = ScheduleTestData.create(jdbc);
+    String desk = deskAt(fixture.clinicId());
+    var first = morning(fixture, fixture.workDate(), 12, 8);
+    var target = morning(fixture, fixture.workDate().plusDays(1), 12, 8);
+    Long scheduleId =
+        jdbc.queryForObject(
+            "select id from doctor_schedules where public_id = ?", Long.class, first.publicId());
+    Long source = fixture.appointment(scheduleId, first.startAt(), 20, "CHECKED_IN");
+    Long receptionist =
+        jdbc.queryForObject(
+            """
+        select staff_id from clinic_staffs where clinic_id = ? limit 1
+        """,
+            Long.class,
+            fixture.clinicId());
+    Long visit =
+        jdbc.queryForObject(
+            """
+        insert into medical_visits (public_id, code, patient_id, appointment_id, received_by_staff_id, received_at, status)
+        values (?, ?, ?, ?, ?, now(), 'IN_PROGRESS') returning id
+        """,
+            Long.class,
+            UUID.randomUUID(),
+            "VT-" + UUID.randomUUID().toString().substring(0, 16),
+            fixture.patientId(),
+            source,
+            receptionist);
+    Long item =
+        jdbc.queryForObject(
+            """
+        insert into medical_items (public_id, name, price, type, active)
+        values (?, 'Hạng mục cần chuẩn bị', 100000, 'LAB', true) returning id
+        """,
+            Long.class,
+            UUID.randomUUID());
+    UUID order = UUID.randomUUID();
+    jdbc.update(
+        """
+        insert into medical_orders (public_id, code, visit_id, item_id, source,
+          occurrence_no, item_name_snapshot, unit_price_snapshot, status, ordered_at)
+        values (?, ?, ?, ?, 'ADDITIONAL', 1, 'Hạng mục cần chuẩn bị', 100000, 'DEFERRED', now())
+        """,
+        order,
+        "OR-" + UUID.randomUUID().toString().substring(0, 16),
+        visit,
+        item);
+    String path = BASE + "/manage/makeup/" + order;
+    var body = Map.of("schedulePublicId", target.publicId(), "startAt", target.startAt());
+    var booked = request(HttpMethod.POST, path, desk, body);
+    assertThat(booked.getStatusCode().value()).isEqualTo(200);
+    var ticket = data(booked);
+    assertThat(((Number) ticket.get("price")).longValue()).isZero();
+    assertThat(slotCount((String) ticket.get("code"))).isEqualTo(2);
+    assertThat(request(HttpMethod.POST, path, desk, body).getStatusCode().value()).isEqualTo(409);
+    assertThat(
+            request(
+                    HttpMethod.PATCH,
+                    BASE + "/manage/" + ticket.get("publicId"),
+                    desk,
+                    Map.of("action", "CANCEL"))
+                .getStatusCode()
+                .value())
+        .isEqualTo(200);
+    assertThat(request(HttpMethod.POST, path, desk, body).getStatusCode().value()).isEqualTo(200);
+  }
+
+  @Test
+  void sprint5RemindersDeduplicateAndSkipMilestonesBeforeBooking() {
+    var fixture = ScheduleTestData.create(jdbc);
+    var shift = morning(fixture, fixture.workDate(), 12, 8);
+    Long scheduleId =
+        jdbc.queryForObject(
+            "select id from doctor_schedules where public_id = ?", Long.class, shift.publicId());
+    Instant now = Instant.now();
+    long due = fixture.appointment(scheduleId, now.plusSeconds(3600), 20, "CONFIRMED");
+    long tooLate = fixture.appointment(scheduleId, now.plusSeconds(3500), 20, "CONFIRMED");
+    jdbc.update(
+        "update appointments set created_at = now() - interval '3 hours' where id = ?", due);
+    reminders.enqueue();
+    reminders.enqueue();
+    assertThat(
+            jdbc.queryForObject(
+                """
+        select count(*) from appointment_reminder_milestones
+        where appointment_id = ? and hours_before = 2
+        """,
+                Integer.class,
+                due))
+        .isEqualTo(1);
+    assertThat(
+            jdbc.queryForObject(
+                """
+        select count(*) from appointment_reminder_milestones where appointment_id = ?
+        """,
+                Integer.class,
+                tooLate))
+        .isZero();
+  }
+
+  private String deskAt(Long clinicId) {
+    long user =
+        ScheduleTestData.user(jdbc, "desk_" + UUID.randomUUID(), "test-password", "MEDICAL_STAFF");
+    Long staff =
+        jdbc.queryForObject(
+            """
+        insert into staffs (public_id, user_id, name, status)
+        values (?, ?, 'Desk', 'WORKING') returning id
+        """,
+            Long.class,
+            UUID.randomUUID(),
+            user);
+    jdbc.update("insert into clinic_staffs (clinic_id, staff_id) values (?, ?)", clinicId, staff);
+    return jwt.issue(
+            jdbc.queryForObject(
+                "select public_id::text from users where id = ?", String.class, user))
+        .accessToken();
   }
 
   private String noShowPath(long appointmentId) {

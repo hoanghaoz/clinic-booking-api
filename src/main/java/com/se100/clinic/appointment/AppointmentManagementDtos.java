@@ -54,7 +54,10 @@ final class AppointmentManagementDtos {
       String patientName,
       BigDecimal depositRequired,
       BigDecimal depositPaid,
-      Long freeCancellationHours) {}
+      Long freeCancellationHours,
+      Instant attendanceConfirmedAt,
+      boolean makeup,
+      String doctorLeaveReason) {}
 
   record Detail(
       Summary appointment,
