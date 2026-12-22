@@ -32,6 +32,31 @@ from (values
 ) as v(username, role)
 on conflict do nothing;
 
+-- Medical staff accounts --------------------------------------------------------------------
+
+insert into users (public_id, username, email, password_hashed, role, status, email_verified_at)
+select gen_random_uuid(), v.username, v.username || '@example.com',
+       crypt(:'demo_password', gen_salt('bf', 10)), 'MEDICAL_STAFF', 'ACTIVE', now()
+from (values
+  ('demo_lt01'),
+  ('demo_lt02'),
+  ('demo_lt03')
+) as v(username)
+on conflict do nothing;
+
+insert into staffs (public_id, user_id, name, status)
+select gen_random_uuid(), u.id, v.name, 'WORKING'
+from (values
+  ('demo_lt01', 'Nguyễn Thị Mai'),
+  ('demo_lt02', 'Trần Quốc Hùng'),
+  ('demo_lt03', 'Lê Hồng Phúc')
+) as v(username, name)
+join users u on u.username = v.username
+on conflict (user_id) do update set
+  name = excluded.name,
+  status = excluded.status,
+  updated_at = now();
+
 -- Clinics and rooms --------------------------------------------------------------------------
 
 insert into clinics (public_id, code, name, address, phone_number, email, description, status)
@@ -67,6 +92,17 @@ where c.code in ('AT-Q1', 'AT-TD', 'AT-Q7')
 on conflict (clinic_id, code) do update set
   name = excluded.name,
   status = excluded.status;
+
+-- Assign all demo medical staff to every demo clinic.
+
+insert into clinic_staffs (clinic_id, staff_id)
+select c.id, s.id
+from clinics c
+cross join staffs s
+join users u on u.id = s.user_id
+where c.code in ('AT-Q1', 'AT-TD', 'AT-Q7')
+  and u.username like 'demo\_lt%'
+on conflict do nothing;
 
 -- Specialties and doctors --------------------------------------------------------------------
 
@@ -451,6 +487,66 @@ where u.username like 'demo\_bs%'
   and not exists (select 1 from doctor_schedule_slots x where x.schedule_id = s.id)
 on conflict do nothing;
 
+-- One confirmed appointment for demo_bn01, created once: later runs leave the appointment, its
+-- slots and its history as they are.
+
+with picked_slot as (
+  select sl.schedule_id, sl.start_at
+  from doctor_schedule_slots sl
+  join doctor_schedules ds on ds.id = sl.schedule_id
+  join doctors d on d.id = ds.doctor_id
+  join users du on du.id = d.user_id
+  -- A 20 minute visit takes this slot and the one right after it; both must be free.
+  join doctor_schedule_slots nx on nx.schedule_id = sl.schedule_id and nx.start_at = sl.end_at
+  where du.username like 'demo\_bs%'
+    and ds.status = 'OPEN'
+    and sl.status = 'AVAILABLE'
+    and nx.status = 'AVAILABLE'
+    and sl.start_at > now()
+    and not exists (
+      select 1 from appointment_slots x
+      where x.slot_id in (sl.id, nx.id) and x.released_at is null
+    )
+    and not exists (select 1 from appointments where code = 'DEMO-BN01-001')
+  order by sl.start_at, sl.schedule_id
+  limit 1
+),
+demo_patient as (
+  select p.id
+  from patients p
+  join users u on u.id = p.user_id
+  where u.username = 'demo_bn01'
+),
+inserted as (
+  insert into appointments (
+    public_id, code, patient_id, schedule_id, start_at, end_at, status, source,
+    price_snapshot, deposit_required, cancellation_policy_snapshot,
+    created_at, updated_at
+  )
+  select gen_random_uuid(), 'DEMO-BN01-001',
+         dp.id, ps.schedule_id, ps.start_at, ps.start_at + interval '20 minutes',
+         'CONFIRMED', 'ONLINE', 300000, 0,
+         '{"freeCancellationHours":24,"eligibleDepositRefundPercent":100}',
+         now(), now()
+  from demo_patient dp cross join picked_slot ps
+  on conflict (code) do nothing
+  returning id, patient_id, schedule_id, start_at, end_at
+),
+reserved as (
+  insert into appointment_slots (appointment_id, slot_id, reserved_at, released_at)
+  select i.id, sl.id, now(), null
+  from inserted i
+  join doctor_schedule_slots sl
+    on sl.schedule_id = i.schedule_id and sl.start_at >= i.start_at and sl.start_at < i.end_at
+)
+insert into appointment_histories (
+  appointment_id, action, actor, actor_patient_id,
+  new_status, new_schedule_id, new_start_at, new_end_at, created_at
+)
+select i.id, 'CREATED', 'PATIENT', i.patient_id,
+       'CONFIRMED', i.schedule_id, i.start_at, i.end_at, now()
+from inserted i;
+
 commit;
 
 -- Summary of the demo rows.
@@ -460,6 +556,8 @@ union all select 'rooms', count(*) from rooms r join clinics c on c.id = r.clini
   where c.code in ('AT-Q1', 'AT-TD', 'AT-Q7')
 union all select 'doctors', count(*) from doctors d join users u on u.id = d.user_id
   where u.username like 'demo\_bs%'
+union all select 'medical_staff', count(*) from staffs s join users u on u.id = s.user_id
+  where u.username like 'demo\_lt%'
 union all select 'patients', count(*) from patients p join users u on u.id = p.user_id
   where u.username like 'demo\_bn%'
 union all select 'packages', count(*) from medical_packages
