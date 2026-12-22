@@ -47,6 +47,8 @@ dependencies {
 	implementation("org.flywaydb:flyway-database-postgresql")
 	implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:3.1.1")
 	implementation("com.google.zxing:core:3.5.4")
+	implementation("org.apache.poi:poi-ooxml:6.0.1")
+	implementation("org.apache.pdfbox:pdfbox:3.0.8")
 	// PDF of the visit report (EXAM-10); LGPL/MPL, no native code.
 	implementation("com.github.librepdf:openpdf:4.0.1")
 	// In-memory store for one-time email codes (see auth/OtpStore).
