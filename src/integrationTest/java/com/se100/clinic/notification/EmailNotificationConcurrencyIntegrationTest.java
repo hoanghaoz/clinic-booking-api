@@ -12,6 +12,8 @@ import com.se100.clinic.notification.enums.NotificationStatus;
 import com.se100.clinic.notification.enums.NotificationType;
 import com.se100.clinic.patient.PatientDtos.PatientContact;
 import com.se100.clinic.patient.PatientService;
+import com.se100.clinic.shared.mail.Mail;
+import com.se100.clinic.shared.mail.MailService;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -25,15 +27,13 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.mail.SimpleMailMessage;
-import org.springframework.mail.javamail.JavaMailSenderImpl;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 /**
  * Simulates several consumers handling the SAME notification at the same moment (what {@code
  * max-concurrency} or several app instances cause) and checks that the email goes out once.
  *
- * <p>The database is real; only the patient lookup and the mail server are mocked.
+ * <p>The database is real; only the patient lookup and the mail service are mocked.
  */
 class EmailNotificationConcurrencyIntegrationTest extends AbstractIntegrationTest {
 
@@ -44,9 +44,7 @@ class EmailNotificationConcurrencyIntegrationTest extends AbstractIntegrationTes
 
   @MockitoBean private PatientService patientService;
 
-  // The implementation class, not the JavaMailSender interface: the actuator mail health check
-  // looks up JavaMailSenderImpl beans and the context fails to start without one.
-  @MockitoBean private JavaMailSenderImpl mailSender;
+  @MockitoBean private MailService mailService;
 
   @Test
   void sendNotification_shouldSendMailOnce_whenManyConsumersHandleSameNotification()
@@ -64,8 +62,8 @@ class EmailNotificationConcurrencyIntegrationTest extends AbstractIntegrationTes
               Thread.sleep(500);
               return null;
             })
-        .when(mailSender)
-        .send(any(SimpleMailMessage.class));
+        .when(mailService)
+        .send(any(Mail.class));
 
     String businessKey = "concurrency-" + UUID.randomUUID();
     NotificationRequest request =
