@@ -79,13 +79,51 @@ Chỉ bác sĩ phụ trách lượt khám mới xem được. `previousVisits` l
 
 `POST /{publicId}/close` không có body:
 
-- `DUE`: `409 VISIT_UNSETTLED`, lượt khám và lịch hẹn giữ nguyên.
-- `SETTLED` hoặc `REFUND_DUE`: lượt khám sang `COMPLETED` (có `completed_at`), lịch hẹn `CHECKED_IN` sang `COMPLETED` kèm một dòng lịch sử (`action = COMPLETED`, `actor = SYSTEM`). Khi `REFUND_DUE` thì vẫn đóng, response báo `amountToReturn`; việc trả lại tiền là của quầy, không do endpoint này làm: nhân viên quầy gọi `POST /payments/appointments/{code}/refund` (module `payment`, xem `docs/FE-guide/payments.md`).
+- Chưa đủ điều kiện: `409 VISIT_NOT_READY` kèm thuộc tính `missing` (xem mục "Điều kiện đóng hồ sơ" bên dưới), lượt khám và lịch hẹn giữ nguyên.
+- Đủ điều kiện (`SETTLED` hoặc `REFUND_DUE`): lượt khám sang `COMPLETED` (có `completed_at`), lịch hẹn `CHECKED_IN` sang `COMPLETED` kèm một dòng lịch sử (`action = COMPLETED`, `actor = SYSTEM`). Khi `REFUND_DUE` thì vẫn đóng, response báo `amountToReturn`; việc trả lại tiền là của quầy, không do endpoint này làm: nhân viên quầy gọi `POST /payments/appointments/{code}/refund` (module `payment`, xem `docs/FE-guide/payments.md`).
 - Đã đóng: `409 VISIT_CLOSED`.
 
 Hàng của lượt khám bị khóa (`select ... for update`) khi đóng và khi chỉ định thêm (`POST /orders`), nên không có khoản phí nào chen vào giữa lúc kiểm quyết toán và lúc đóng. Thứ tự khóa là lượt khám, bệnh nhân, lịch hẹn; các luồng thanh toán chỉ khóa bệnh nhân rồi lịch hẹn nên không đảo thứ tự.
 
-Chưa có kiểm tra "phiếu kết quả đã lập" trước khi đóng: hiện chỉ điều kiện quyết toán chặn việc đóng.
+### Điều kiện đóng hồ sơ (EXAM-09)
+
+`GET /{publicId}/close-check` (bác sĩ phụ trách) trả `{ "ready": bool, "missing": [ { "code", "message", "items": [] } ] }` mà không đổi gì. `POST /{publicId}/close` kiểm tra đúng các điều kiện này; thiếu thì `409 VISIT_NOT_READY`, ProblemDetail có thêm thuộc tính `missing` cùng dạng:
+
+| `code` | Khi nào | `items` |
+|---|---|---|
+| `ORDERS_PENDING` | còn chỉ định chưa có kết quả đã duyệt và chưa `DEFERRED` / `CANCELLED` | tên hạng mục |
+| `SUMMARY_NOT_ISSUED` | phiếu kết quả và tư vấn chưa `ISSUED` | rỗng |
+| `UNSETTLED` | `outcome = DUE` | rỗng (số tiền nằm trong `message`) |
+
+Lượt khám đã đóng: cả hai endpoint trả `409 VISIT_CLOSED`. Đóng thành công thì trong cùng transaction phát một sự kiện `VisitCompleted` (Spring `ApplicationEvent`, `com.se100.clinic.examination.VisitCompleted`); vì hàng lượt khám bị khóa và lượt đóng thứ hai thấy `COMPLETED`, sự kiện chỉ phát đúng một lần dù đóng đồng thời. Nghe bằng `@TransactionalEventListener(AFTER_COMMIT)`.
+
+**Quyết định:** chỉ bác sĩ phụ trách được đóng hồ sơ (nhân viên y tế không). Mã `VISIT_UNSETTLED` cũ được thay bằng `VISIT_NOT_READY` + mục `UNSETTLED`.
+
+## Hẹn tái khám (EXAM-08)
+
+Bác sĩ phụ trách (`@DoctorOnly`), áp dụng cho lượt khám đang khám hoặc đã đóng (không áp dụng khi `CANCELLED`).
+
+| Method | Path | Ghi chú |
+|---|---|---|
+| `GET` | `/medical-visits/{id}/followup/availability?date=yyyy-MM-dd` | `data`: `[{startAt, endAt}]` khung giờ trống của chính bác sĩ, cùng cơ sở, thời lượng như lượt khám gốc; rỗng khi ngày đó không có ca |
+| `GET` | `/medical-visits/{id}/followup` | `data`: lịch tái khám hoặc `null` |
+| `POST` | `/medical-visits/{id}/followup` | body `{startAt, note?}` (`note` tối đa 1000). `201` + `Location`; gọi lại khi đã có lịch → `200` trả lịch cũ, không tạo thêm |
+
+`Followup = { appointmentPublicId, code, startAt, endAt, doctorName, clinicName, note }`. Lịch được tạo qua đường đặt lịch thường của module `appointment` (`AppointmentFollowupService` → `AppointmentBookingService.bookFollowup`), nên dùng chung kiểm tra sức chứa, trùng giờ, cùng ca khác cơ sở, giờ đã qua. Lưu `appointments.followup_visit_id`; chỉ mục unique một phần chặn hai lịch tái khám còn hiệu lực cho một lượt khám. Bệnh nhân nhận thông báo xác nhận lịch như mọi lịch đã `CONFIRMED`.
+
+Quyết định: tối đa **90 ngày** (`FOLLOWUP_TOO_FAR`, 400; giới hạn 30 ngày của bệnh nhân cá nhân không áp dụng); **không đặt cọc** (trạng thái `CONFIRMED` ngay, giá theo gói/dịch vụ gốc, thu tại quầy khi khám); nguồn `FRONT_DESK`, lịch sử tạo do `SYSTEM`; không bị chặn bởi khóa đặt lịch online của bệnh nhân; cùng gói/dịch vụ (đúng phiên bản đã đặt) và cùng bác sĩ, cơ sở với lượt khám gốc. Lỗi riêng: `FOLLOWUP_SLOT_UNAVAILABLE` (409: không có ca, hoặc hết chỗ/khung giờ không trống), `BOOKING_START_IN_PAST` (400), `FOLLOWUP_VISIT_CANCELLED` (409), `VISIT_NOT_ASSIGNED` (403).
+
+## Bệnh nhân xem kết quả và phiếu PDF (EXAM-10)
+
+`GET /medical-visits/me/{publicId}` trả thêm `followup` (như trên, hoặc `null`) và `feedback` (hoặc `null`); `visit.status` cho biết lượt khám đã `COMPLETED` chưa. Vẫn chỉ trả kết quả đã công bố (bản mới nhất sau hiệu chỉnh), phiếu và đơn đã phát hành; lượt khám của người khác trả `404 VISIT_NOT_FOUND`.
+
+`GET /medical-visits/{id}/report.pdf` — bác sĩ phụ trách hoặc nhân viên y tế làm việc tại cơ sở của lượt khám (`403 VISIT_NOT_ASSIGNED` / `REPORT_NOT_PERMITTED`). `application/pdf`, `Content-Disposition: attachment; filename="phieu-ket-qua-<mã lượt khám>.pdf"`. Nội dung: bệnh nhân, lượt khám, kết quả đã công bố, chẩn đoán và tư vấn, đơn thuốc đã phát hành, lịch tái khám. Lượt khám chưa đóng hồ sơ vẫn in được nhưng có tiêu đề và hình chìm **"BẢN TẠM - CHƯA HOÀN TẤT"**. Thư viện: OpenPDF 4.0.1; phông Noto Sans (Regular, Bold) nhúng trong `src/main/resources/fonts/`, giấy phép SIL Open Font License 1.1 (cho phép đóng gói kèm; văn bản giấy phép là `fonts/OFL-NotoSans.txt`) để tiếng Việt có dấu hiển thị đúng ở mọi máy.
+
+## Đánh giá lượt khám (EXT-13)
+
+`POST /medical-visits/me/{publicId}/feedback` (bệnh nhân, lượt khám của mình): body `{doctorRating 1..5, serviceRating 1..5, comment? ≤ 1000}` → `201` `{doctorRating, serviceRating, comment, createdAt}`. Chỉ khi lượt khám `COMPLETED` (`409 VISIT_NOT_COMPLETED`), đúng một lần và không sửa (`409 FEEDBACK_EXISTS`), lượt khám của người khác `404`, sai điểm hoặc nhận xét quá dài `400 VALIDATION_ERROR`. Bảng `visit_feedbacks` (migration `V20261222_1000`) có ràng buộc `check` và `unique (visit_id)`; bác sĩ và cơ sở được chép từ lượt khám lúc đánh giá.
+
+Quản trị (`@AdminOnly`): `GET /visit-feedbacks?doctorId=&clinicId=&page=&size=&sort=-createdAt` (sort theo `createdAt`, `doctorRating`, `serviceRating`) trả `{publicId, visitCode, patientName, doctorId, doctorName, clinicId, clinicName, doctorRating, serviceRating, comment, createdAt}`; `GET /visit-feedbacks/summary?doctorId=&clinicId=` trả `{count, averageDoctorRating, averageServiceRating}` (trung bình làm tròn 2 chữ số, `null` khi chưa có đánh giá).
 
 ## Vòng đời trạng thái lượt khám
 
@@ -100,10 +138,24 @@ Chưa có kiểm tra "phiếu kết quả đã lập" trước khi đóng: hiệ
 | `VISIT_DOCTOR_PROFILE_NOT_FOUND` | 403 | Tài khoản `DOCTOR` chưa gắn với hồ sơ bác sĩ |
 | `VISIT_CLOSED` | 409 | Lượt khám đã `COMPLETED` hoặc `CANCELLED` |
 | `VISIT_VERSION_CONFLICT` | 409 | `version` cũ hơn bản đã lưu |
-| `VISIT_UNSETTLED` | 409 | Đóng hồ sơ khi bệnh nhân còn phải trả (`outcome = DUE`) |
+| `VISIT_NOT_READY` | 409 | Đóng hồ sơ khi còn thiếu điều kiện; có thuộc tính `missing` |
+| `FOLLOWUP_TOO_FAR` | 400 | Tái khám xa hơn 90 ngày |
+| `FOLLOWUP_SLOT_UNAVAILABLE` | 409 | Bác sĩ không có ca hoặc khung giờ tái khám đã hết chỗ |
+| `FOLLOWUP_VISIT_CANCELLED` | 409 | Hẹn tái khám cho lượt khám đã hủy |
+| `VISIT_NOT_COMPLETED` | 409 | Đánh giá khi lượt khám chưa hoàn tất |
+| `FEEDBACK_EXISTS` | 409 | Lượt khám đã được đánh giá |
+| `REPORT_NOT_PERMITTED` | 403 | Nhân viên không làm việc tại cơ sở của lượt khám |
 | `INVALID_VITAL_SIGNS` | 400 | Huyết áp tâm trương không nhỏ hơn tâm thu |
 
 Thiếu `version` hoặc giá trị ngoài khoảng trả `400` với danh sách trường lỗi. Chưa đăng nhập `401`; sai vai trò `403 FORBIDDEN`.
+
+## Events
+
+| Sự kiện | Khi nào | Nội dung |
+|---|---|---|
+| `com.se100.clinic.examination.VisitCompleted` | Sau khi `POST /medical-visits/{id}/close` thành công, đúng một lần cho mỗi lượt khám | `visitId, visitPublicId, appointmentId, patientId, doctorId, clinicId, completedAt` |
+
+Là Spring `ApplicationEvent` phát trong transaction đóng hồ sơ; module khác (tiến độ doanh nghiệp, báo cáo, đánh giá) nghe bằng `@TransactionalEventListener(phase = AFTER_COMMIT)`. Đóng lần hai trả `VISIT_CLOSED` và không phát lại.
 
 ## Ghi chú kỹ thuật
 

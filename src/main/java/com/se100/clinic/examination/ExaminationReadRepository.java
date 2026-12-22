@@ -126,6 +126,46 @@ class ExaminationReadRepository {
         .findFirst();
   }
 
+  /** The doctor in charge and the clinic of a visit, the keys a feedback is filed under. */
+  record DoctorClinic(Long doctorId, Long clinicId) {}
+
+  Optional<DoctorClinic> doctorClinic(Long visitId) {
+    return jdbc
+        .query(
+            """
+            select coalesce(v.primary_doctor_id, ds.doctor_id) as doctor_id, r.clinic_id
+            from medical_visits v
+            join appointments a on a.id = v.appointment_id
+            join doctor_schedules ds on ds.id = a.schedule_id
+            join rooms r on r.id = ds.room_id
+            where v.id = ?
+            """,
+            (rs, rowNum) -> new DoctorClinic(rs.getLong("doctor_id"), rs.getLong("clinic_id")),
+            visitId)
+        .stream()
+        .findFirst();
+  }
+
+  /** True when the staff works at the clinic where the visit took place. */
+  boolean staffWorksAtVisitClinic(Long staffId, Long visitId) {
+    return Boolean.TRUE.equals(
+        jdbc.queryForObject(
+            """
+            select exists (
+              select 1
+              from medical_visits v
+              join appointments a on a.id = v.appointment_id
+              join doctor_schedules ds on ds.id = a.schedule_id
+              join rooms r on r.id = ds.room_id
+              join clinic_staffs cs on cs.clinic_id = r.clinic_id
+              where v.id = ? and cs.staff_id = ?
+            )
+            """,
+            Boolean.class,
+            visitId,
+            staffId));
+  }
+
   /** The visits as their patient sees them, keyed by visit id. */
   Map<Long, MyVisit> myVisits(List<Long> visitIds) {
     if (visitIds.isEmpty()) {

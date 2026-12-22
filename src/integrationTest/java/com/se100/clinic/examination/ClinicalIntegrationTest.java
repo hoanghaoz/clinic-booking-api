@@ -796,6 +796,29 @@ class ClinicalIntegrationTest extends AbstractIntegrationTest {
     return call(HttpMethod.GET, VISITS + "/" + visit + "/settlement", token, null);
   }
 
+  /** The doctor saves and issues the result & advice summary, which also releases the results. */
+  private void issueSummary(Fixture f, String visit) {
+    assertThat(
+            status(
+                call(
+                    HttpMethod.PUT,
+                    VISITS + "/" + visit + "/summary",
+                    f.doctorToken,
+                    Map.of("finalDiagnosis", "Viêm họng", "conclusion", "Nghỉ ngơi"))))
+        .isEqualTo(200);
+    assertThat(
+            status(
+                call(
+                    HttpMethod.POST, VISITS + "/" + visit + "/summary/issue", f.doctorToken, null)))
+        .isEqualTo(200);
+  }
+
+  private static List<String> missingCodes(ResponseEntity<Map<String, Object>> response) {
+    return maps(response.getBody().get("missing")).stream()
+        .map(item -> (String) item.get("code"))
+        .toList();
+  }
+
   private ResponseEntity<Map<String, Object>> close(String token, String visit) {
     return call(HttpMethod.POST, VISITS + "/" + visit + "/close", token, null);
   }
@@ -846,6 +869,7 @@ class ClinicalIntegrationTest extends AbstractIntegrationTest {
   void settlement_shouldStillBeReadable_afterTheVisitIsClosed() {
     var f = new Fixture();
     String visit = f.openVisit();
+    issueSummary(f, visit);
     collect(visit, "100000");
     assertThat(status(close(f.doctorToken, visit))).isEqualTo(200);
 
@@ -856,11 +880,13 @@ class ClinicalIntegrationTest extends AbstractIntegrationTest {
   void close_shouldRefuseAndKeepTheVisitOpen_whenMoneyIsStillDue() {
     var f = new Fixture();
     String visit = f.openVisit();
+    issueSummary(f, visit);
 
     var response = close(f.doctorToken, visit);
 
     assertThat(status(response)).isEqualTo(409);
-    assertThat(code(response)).isEqualTo("VISIT_UNSETTLED");
+    assertThat(code(response)).isEqualTo("VISIT_NOT_READY");
+    assertThat(missingCodes(response)).containsExactly("UNSETTLED");
     assertThat(visitStatus(visit)).isEqualTo("IN_PROGRESS");
     assertThat(appointmentStatusOf(visit)).isEqualTo("CHECKED_IN");
   }
@@ -869,6 +895,7 @@ class ClinicalIntegrationTest extends AbstractIntegrationTest {
   void close_shouldCompleteTheVisitAndTheAppointment_whenEverythingIsPaid() {
     var f = new Fixture();
     String visit = f.openVisit();
+    issueSummary(f, visit);
     collect(visit, "100000");
 
     var response = close(f.doctorToken, visit);
@@ -910,6 +937,7 @@ class ClinicalIntegrationTest extends AbstractIntegrationTest {
   void close_shouldComplete_whenMoreWasCollectedThanTheTotal() {
     var f = new Fixture();
     String visit = f.openVisit();
+    issueSummary(f, visit);
     collect(visit, "150000");
 
     var response = close(f.doctorToken, visit);
@@ -927,14 +955,24 @@ class ClinicalIntegrationTest extends AbstractIntegrationTest {
     var f = new Fixture();
     String visit = f.openVisit();
     collect(visit, "100000");
-    order(f, visit, item("Siêu âm", "250000", true));
+    issueSummary(f, visit);
+    String extra = order(f, visit, item("Siêu âm", "250000", true));
 
     var refused = close(f.doctorToken, visit);
 
     assertThat(status(refused)).isEqualTo(409);
-    assertThat(code(refused)).isEqualTo("VISIT_UNSETTLED");
+    assertThat(code(refused)).isEqualTo("VISIT_NOT_READY");
+    assertThat(missingCodes(refused)).containsExactly("ORDERS_PENDING", "UNSETTLED");
 
     collect(visit, "250000");
+    assertThat(
+            status(
+                call(
+                    HttpMethod.POST,
+                    "/api/v1/medical-orders/" + extra + "/defer",
+                    f.doctorToken,
+                    Map.of("reason", "Bệnh nhân hẹn làm sau"))))
+        .isEqualTo(200);
     assertThat(status(close(f.doctorToken, visit))).isEqualTo(200);
   }
 
@@ -942,6 +980,7 @@ class ClinicalIntegrationTest extends AbstractIntegrationTest {
   void close_shouldRefuseASecondClose() {
     var f = new Fixture();
     String visit = f.openVisit();
+    issueSummary(f, visit);
     collect(visit, "100000");
     assertThat(status(close(f.doctorToken, visit))).isEqualTo(200);
 
@@ -955,6 +994,7 @@ class ClinicalIntegrationTest extends AbstractIntegrationTest {
   void close_shouldBeRefusedToAnotherDoctorAndToStaff() {
     var f = new Fixture();
     String visit = f.openVisit();
+    issueSummary(f, visit);
     collect(visit, "100000");
 
     assertThat(status(close(f.otherDoctorToken, visit))).isEqualTo(403);
@@ -968,6 +1008,7 @@ class ClinicalIntegrationTest extends AbstractIntegrationTest {
   void addOrder_shouldBeRefused_afterTheVisitIsClosed() {
     var f = new Fixture();
     String visit = f.openVisit();
+    issueSummary(f, visit);
     collect(visit, "100000");
     assertThat(status(close(f.doctorToken, visit))).isEqualTo(200);
 
