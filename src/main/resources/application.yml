@@ -99,9 +99,12 @@ spring:
     properties:
       mail:
         smtp:
-          auth: false
+          # Off for Mailpit; a real SMTP server needs both switched on.
+          auth: ${MAIL_SMTP_AUTH:false}
           starttls:
-            enable: false
+            enable: ${MAIL_SMTP_STARTTLS:false}
+            # Refuse to send the password in clear text if the server offers no TLS.
+            required: ${MAIL_SMTP_STARTTLS:false}
           connectiontimeout: 5000
           timeout: 5000
           writetimeout: 5000
@@ -145,6 +148,8 @@ app:
     offer-duration: ${WAITLIST_OFFER_DURATION:15m}
     expiry-cron: "0 * * * * *"
   notification:
+    # Sender of every email. Providers such as Gmail require the authenticated account here.
+    mail-from: ${MAIL_FROM:no-reply@clinic.local}
     waitlist-retry-cron: "*/30 * * * * *"
   payment:
     vnpay:

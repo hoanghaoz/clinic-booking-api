@@ -62,6 +62,8 @@ nhánh) — xem mô tả nghiệp vụ đầy đủ ở [`docs/de-tai.md`](docs/
    ```
    - Postgres: `localhost:5432` (user/pass mặc định: `clinic`/`clinic`, DB `clinic_booking`).
    - Mailpit Web UI (xem email "đã gửi"): http://localhost:8025
+     Muốn gửi email thật thì đặt `MAIL_SMTP_AUTH`, `MAIL_SMTP_STARTTLS` và các biến `MAIL_*` như
+     ghi trong `.env.example`.
    - RabbitMQ: AMQP `localhost:5672`, Web UI http://localhost:15672 (`clinic`/`clinic`). Thông
      báo xác nhận lịch đi qua RabbitMQ (xem
      [sơ đồ outbox](docs/sequence-diagrams.md#5-gửi-thông-báo-xác-nhận-qua-outbox)).
