@@ -171,6 +171,68 @@ class PasswordResetIntegrationTest extends AbstractIntegrationTest {
     assertThat(retry.getStatusCode().value()).isEqualTo(204);
   }
 
+  private ResponseEntity<Map<String, Object>> verifyCode(String email, String code) {
+    return post("/api/v1/auth/verify-reset-code", Map.of("email", email, "code", code));
+  }
+
+  private static void assertInvalidOtp(ResponseEntity<Map<String, Object>> response) {
+    assertThat(response.getStatusCode().value()).isEqualTo(400);
+    assertThat(response.getBody()).containsEntry("code", "INVALID_OTP");
+  }
+
+  @Test
+  void verifyResetCode_shouldLeaveCodeUsable_evenAfterFourWrongGuesses() {
+    String email = newVerifiedAccount();
+    post("/api/v1/auth/forgot-password", Map.of("email", email));
+    String code = resetCodeSentTo(email, 2);
+    String wrong = code.equals("000000") ? "000001" : "000000";
+    for (int i = 0; i < 4; i++) {
+      assertInvalidOtp(verifyCode(email, wrong));
+    }
+
+    var checked = verifyCode(email, code);
+    assertThat(checked.getStatusCode().value()).isEqualTo(204);
+    assertThat(checked.getHeaders().getCacheControl()).contains("no-store");
+
+    var reset =
+        post(
+            "/api/v1/auth/reset-password",
+            Map.of("email", email, "code", code, "newPassword", NEW_PASSWORD));
+    assertThat(reset.getStatusCode().value()).isEqualTo(204);
+    // Used up by the reset, so the check refuses it from now on.
+    assertInvalidOtp(verifyCode(email, code));
+  }
+
+  @Test
+  void verifyResetCode_shouldDestroyCodeForBothEndpoints_afterFiveWrongGuesses() {
+    String email = newVerifiedAccount();
+    post("/api/v1/auth/forgot-password", Map.of("email", email));
+    String code = resetCodeSentTo(email, 2);
+    String wrong = code.equals("000000") ? "000001" : "000000";
+    for (int i = 0; i < 5; i++) {
+      assertInvalidOtp(verifyCode(email, wrong));
+    }
+
+    assertInvalidOtp(verifyCode(email, code));
+    assertInvalidOtp(
+        post(
+            "/api/v1/auth/reset-password",
+            Map.of("email", email, "code", code, "newPassword", NEW_PASSWORD)));
+  }
+
+  @Test
+  void verifyResetCode_shouldAnswerTheSame_forUnknownEmailAndWrongCode() {
+    String email = newVerifiedAccount();
+
+    var unknownEmail = verifyCode("nobody_" + email, "123456");
+    var noCodeIssued = verifyCode(email, "123456");
+
+    assertInvalidOtp(unknownEmail);
+    assertInvalidOtp(noCodeIssued);
+    assertThat(unknownEmail.getBody().get("detail"))
+        .isEqualTo(noCodeIssued.getBody().get("detail"));
+  }
+
   @Test
   void forgotPassword_shouldStaySilent_forUnknownEmailAndInsideCooldown() {
     String email = newVerifiedAccount();

@@ -138,6 +138,26 @@ class AuthController {
     return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
   }
 
+  @PostMapping("/verify-reset-code")
+  @Operation(
+      summary = "Kiểm tra mã đặt lại mật khẩu mà chưa đổi mật khẩu",
+      description =
+          "Mã đúng thì vẫn còn dùng được cho /reset-password và không được gia hạn. Nhập sai được"
+              + " tính chung với /reset-password: sai tổng cộng 5 lần thì mã bị hủy.")
+  @ApiResponse(responseCode = "204", description = "Mã đúng, KHÔNG có body")
+  @ApiResponse(
+      responseCode = "400",
+      description =
+          "INVALID_OTP — mã sai, hết hạn, đã dùng hoặc email không tồn tại (không phân biệt);"
+              + " hoặc VALIDATION_ERROR — dữ liệu gửi lên sai định dạng",
+      content =
+          @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.ERROR_SCHEMA)))
+  ResponseEntity<Void> verifyResetCode(
+      @Valid @RequestBody AuthDtos.VerifyResetCodeRequest request) {
+    service.verifyResetCode(request);
+    return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
+  }
+
   @PostMapping("/reset-password")
   @Operation(
       summary = "Đặt lại mật khẩu bằng mã gửi qua email",

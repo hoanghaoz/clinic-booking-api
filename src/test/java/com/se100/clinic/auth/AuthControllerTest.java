@@ -308,6 +308,35 @@ class AuthControllerTest {
   }
 
   @Test
+  void verifyResetCode_returns204WithEmptyBody_andNoStore() throws Exception {
+    mockMvc
+        .perform(
+            post("/api/v1/auth/verify-reset-code")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\": \"patient01@example.com\", \"code\": \"123456\"}"))
+        .andExpect(status().isNoContent())
+        .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+        .andExpect(content().string(""));
+
+    verify(authService)
+        .verifyResetCode(new AuthDtos.VerifyResetCodeRequest("patient01@example.com", "123456"));
+  }
+
+  @Test
+  void verifyResetCode_whenFieldsInvalid_returns400_andNeverCallsService() throws Exception {
+    mockMvc
+        .perform(
+            post("/api/v1/auth/verify-reset-code")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\": \"not-an-email\", \"code\": \"12\"}"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+        .andExpect(jsonPath("$.errors.length()").value(2));
+
+    verifyNoInteractions(authService);
+  }
+
+  @Test
   void resetPassword_returns204WithEmptyBody() throws Exception {
     mockMvc
         .perform(

@@ -3,6 +3,7 @@ package com.se100.clinic.auth;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -456,6 +457,41 @@ class AuthServiceTest {
     authService.forgotPassword(new AuthDtos.ForgotPasswordRequest("cool@example.com"));
 
     verifyNoInteractions(events);
+  }
+
+  @Test
+  void verifyResetCode_shouldChangeNothing_whenCodeIsCorrect() {
+    User user = unverifiedUser(10L, "patient01@example.com");
+    when(userRepository.findAllByEmailIgnoreCase("patient01@example.com"))
+        .thenReturn(List.of(user));
+    when(otpStore.verify(10L, OtpPurpose.PASSWORD_RESET, "123456")).thenReturn(true);
+
+    authService.verifyResetCode(
+        new AuthDtos.VerifyResetCodeRequest("Patient01@example.com", "123456"));
+
+    assertThat(user.getEmailVerifiedAt()).isNull();
+    verify(otpStore, never()).verifyAndConsume(anyLong(), any(), any());
+    verify(userRepository, never()).save(any());
+    verifyNoInteractions(refreshTokenRepository);
+  }
+
+  @Test
+  void verifyResetCode_shouldThrowInvalidOtp_whenCodeIsWrongOrEmailUnknown() {
+    User user =
+        activeUser(10L, "patient01", "patient01@example.com", "OldPassword1!", UserRole.PATIENT);
+    when(userRepository.findAllByEmailIgnoreCase("patient01@example.com"))
+        .thenReturn(List.of(user));
+    when(userRepository.findAllByEmailIgnoreCase("nobody@example.com")).thenReturn(List.of());
+    when(otpStore.verify(10L, OtpPurpose.PASSWORD_RESET, "000000")).thenReturn(false);
+
+    for (String email : List.of("patient01@example.com", "nobody@example.com")) {
+      assertThatThrownBy(
+              () ->
+                  authService.verifyResetCode(new AuthDtos.VerifyResetCodeRequest(email, "000000")))
+          .isInstanceOfSatisfying(
+              BusinessException.class,
+              ex -> assertThat(ex.getErrorCode()).isEqualTo(AuthErrorCode.INVALID_OTP));
+    }
   }
 
   @Test
