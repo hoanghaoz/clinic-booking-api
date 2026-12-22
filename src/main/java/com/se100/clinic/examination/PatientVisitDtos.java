@@ -3,6 +3,8 @@ package com.se100.clinic.examination;
 import com.se100.clinic.examination.ClinicalDtos.PrescriptionItem;
 import com.se100.clinic.examination.ClinicalDtos.ResultFile;
 import com.se100.clinic.examination.ClinicalDtos.ResultValue;
+import com.se100.clinic.examination.ExaminationDtos.Followup;
+import com.se100.clinic.examination.FeedbackDtos.Feedback;
 import com.se100.clinic.examination.enums.MedicalOrderStatus;
 import com.se100.clinic.examination.enums.MedicalVisitStatus;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -63,5 +65,7 @@ public final class PatientVisitDtos {
       MyVisit visit,
       List<MyOrder> orders,
       @Schema(description = "null khi bác sĩ chưa lập phiếu") MySummary summary,
-      @Schema(description = "null khi bác sĩ chưa phát hành đơn") MyPrescription prescription) {}
+      @Schema(description = "null khi bác sĩ chưa phát hành đơn") MyPrescription prescription,
+      @Schema(description = "Lịch tái khám bác sĩ đã hẹn; null khi chưa có") Followup followup,
+      @Schema(description = "Đánh giá của bệnh nhân; null khi chưa đánh giá") Feedback feedback) {}
 }

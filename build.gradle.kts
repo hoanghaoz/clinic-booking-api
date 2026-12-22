@@ -49,6 +49,8 @@ dependencies {
 	implementation("com.google.zxing:core:3.5.4")
 	implementation("org.apache.poi:poi-ooxml:6.0.1")
 	implementation("org.apache.pdfbox:pdfbox:3.0.8")
+	// PDF of the visit report (EXAM-10); LGPL/MPL, no native code.
+	implementation("com.github.librepdf:openpdf:4.0.1")
 	// In-memory store for one-time email codes (see auth/OtpStore).
 	implementation("com.github.ben-manes.caffeine:caffeine")
 	// One starter per provider; spring.ai.model.chat picks the one that runs.
@@ -113,6 +115,8 @@ val integrationTest =
 		classpath = sourceSets["integrationTest"].runtimeClasspath
 		shouldRunAfter(tasks.test)
 		useJUnitPlatform()
+		maxParallelForks = 1
+		maxHeapSize = "2g"
 	}
 
 // Cố ý KHÔNG cho "check"/"build" phụ thuộc integrationTest: beginner có thể

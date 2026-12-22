@@ -1,8 +1,10 @@
 package com.se100.clinic.examination;
 
+import com.se100.clinic.appointment.AppointmentFollowupService;
 import com.se100.clinic.examination.ClinicalDtos.OrderDetail;
 import com.se100.clinic.examination.ClinicalDtos.OrderResult;
 import com.se100.clinic.examination.ClinicalRepository.VisitDocuments;
+import com.se100.clinic.examination.FeedbackDtos.Feedback;
 import com.se100.clinic.examination.PatientVisitDtos.MyOrder;
 import com.se100.clinic.examination.PatientVisitDtos.MyPrescription;
 import com.se100.clinic.examination.PatientVisitDtos.MyResult;
@@ -35,6 +37,8 @@ class PatientVisitService {
   private final MedicalVisitRepository visits;
   private final ExaminationReadRepository reads;
   private final ClinicalRepository clinical;
+  private final AppointmentFollowupService followups;
+  private final VisitFeedbackRepository feedbacks;
 
   /** An account without a patient profile has no visits. */
   @Transactional(readOnly = true)
@@ -73,11 +77,21 @@ class PatientVisitService {
         reads.myVisits(List.of(visit.getId())).get(visit.getId()),
         orders,
         summary(documents),
-        prescription(documents));
+        prescription(documents),
+        followups.find(visit.getId()).map(FollowupService::view).orElse(null),
+        feedbacks.findByVisitId(visit.getId()).map(PatientVisitService::feedback).orElse(null));
   }
 
   private Optional<Long> patientId(Long userId) {
     return patients.forUser(userId).map(BookingProfile::id);
+  }
+
+  private static Feedback feedback(VisitFeedback found) {
+    return new Feedback(
+        found.getDoctorRating(),
+        found.getServiceRating(),
+        found.getComment(),
+        found.getCreatedAt());
   }
 
   private static MyOrder forPatient(OrderDetail order) {

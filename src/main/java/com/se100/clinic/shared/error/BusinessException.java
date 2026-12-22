@@ -1,6 +1,7 @@
 package com.se100.clinic.shared.error;
 
 import java.util.List;
+import java.util.Map;
 import lombok.Getter;
 
 /**
@@ -29,9 +30,21 @@ public class BusinessException extends RuntimeException {
     this(errorCode, message, List.of());
   }
 
+  /** Extra properties of the ProblemDetail, for failures whose client needs more than a code. */
+  private final transient Map<String, Object> properties;
+
   public BusinessException(ErrorCode errorCode, String message, List<FieldViolation> violations) {
+    this(errorCode, message, violations, Map.of());
+  }
+
+  public BusinessException(
+      ErrorCode errorCode,
+      String message,
+      List<FieldViolation> violations,
+      Map<String, Object> properties) {
     super(message);
     this.errorCode = errorCode;
     this.violations = List.copyOf(violations);
+    this.properties = Map.copyOf(properties);
   }
 }

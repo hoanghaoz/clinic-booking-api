@@ -16,8 +16,23 @@ enum ExaminationErrorCode implements ErrorCode {
   VISIT_VERSION_CONFLICT(HttpStatus.CONFLICT),
   INVALID_VITAL_SIGNS(HttpStatus.BAD_REQUEST),
 
-  /** The visit cannot be closed while the patient still owes money (EXAM-09). */
-  VISIT_UNSETTLED(HttpStatus.CONFLICT),
+  /**
+   * The visit cannot be closed yet: an order has no result, the summary is not issued or the
+   * patient still owes money (EXAM-09). The problem lists what is missing.
+   */
+  VISIT_NOT_READY(HttpStatus.CONFLICT),
+
+  // ---- follow-up (EXAM-08) ----
+  /** A follow-up is made for a visit that was cancelled. */
+  FOLLOWUP_VISIT_CANCELLED(HttpStatus.CONFLICT),
+
+  // ---- feedback (EXT-13) ----
+  /** The visit is not COMPLETED, so it cannot be rated yet. */
+  VISIT_NOT_COMPLETED(HttpStatus.CONFLICT),
+  /** The visit was already rated; a rating is never edited. */
+  FEEDBACK_EXISTS(HttpStatus.CONFLICT),
+  /** The logged-in user cannot read the visit report. */
+  REPORT_NOT_PERMITTED(HttpStatus.FORBIDDEN),
 
   // ---- orders (EXAM-04) ----
   ORDER_ITEM_NOT_FOUND(HttpStatus.NOT_FOUND),

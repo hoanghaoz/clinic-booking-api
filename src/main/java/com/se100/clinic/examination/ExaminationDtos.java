@@ -176,4 +176,44 @@ public final class ExaminationDtos {
   /** The visit after it was closed, with the settlement it was closed on. */
   public record CloseResponse(
       MedicalVisitStatus status, Instant completedAt, SettlementView settlement) {}
+
+  // ---- follow-up (EXAM-08) ---------------------------------------------------------------------
+
+  /** The follow-up appointment of a visit, as the doctor and the patient see it. */
+  @Schema(
+      requiredProperties = {
+        "appointmentPublicId",
+        "code",
+        "startAt",
+        "endAt",
+        "doctorName",
+        "clinicName"
+      })
+  public record Followup(
+      UUID appointmentPublicId,
+      String code,
+      Instant startAt,
+      Instant endAt,
+      String doctorName,
+      String clinicName,
+      String note) {}
+
+  public record FollowupRequest(
+      @NotNull(message = "Giờ tái khám không được để trống") Instant startAt,
+      @Size(max = 1000, message = "Ghi chú tối đa 1000 ký tự") String note) {}
+
+  /** A free window of the doctor for a follow-up. */
+  public record FollowupWindow(Instant startAt, Instant endAt) {}
+
+  // ---- close check (EXAM-09) -------------------------------------------------------------------
+
+  /** What still blocks the close: the code names the kind, the items name what is missing. */
+  @Schema(requiredProperties = {"code", "message", "items"})
+  public record MissingItem(
+      @Schema(allowableValues = {"ORDERS_PENDING", "SUMMARY_NOT_ISSUED", "UNSETTLED"}) String code,
+      String message,
+      List<String> items) {}
+
+  @Schema(requiredProperties = {"ready", "missing"})
+  public record CloseCheck(boolean ready, List<MissingItem> missing) {}
 }

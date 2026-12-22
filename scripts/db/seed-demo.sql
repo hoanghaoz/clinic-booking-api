@@ -5,8 +5,9 @@
 --   docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
 --     < scripts/db/seed-demo.sql
 --
--- The script only inserts, and is safe to run again: existing rows are left untouched. Doctor
--- schedules cover today through today + 30 days, so run it again later to extend the window.
+-- The script only inserts or refreshes canonical demo rows; it never deletes data. Re-running it
+-- does not add duplicate demo rows. Doctor schedules cover today through today + 30 days, so run it
+-- again later to extend the window.
 
 \set ON_ERROR_STOP on
 \set demo_password 'Demo@12345'
@@ -31,30 +32,76 @@ from (values
 ) as v(username, role)
 on conflict do nothing;
 
+-- Medical staff accounts --------------------------------------------------------------------
+
+insert into users (public_id, username, email, password_hashed, role, status, email_verified_at)
+select gen_random_uuid(), v.username, v.username || '@example.com',
+       crypt(:'demo_password', gen_salt('bf', 10)), 'MEDICAL_STAFF', 'ACTIVE', now()
+from (values
+  ('demo_lt01'),
+  ('demo_lt02'),
+  ('demo_lt03')
+) as v(username)
+on conflict do nothing;
+
+insert into staffs (public_id, user_id, name, status)
+select gen_random_uuid(), u.id, v.name, 'WORKING'
+from (values
+  ('demo_lt01', 'Nguyễn Thị Mai'),
+  ('demo_lt02', 'Trần Quốc Hùng'),
+  ('demo_lt03', 'Lê Hồng Phúc')
+) as v(username, name)
+join users u on u.username = v.username
+on conflict (user_id) do update set
+  name = excluded.name,
+  status = excluded.status,
+  updated_at = now();
+
 -- Clinics and rooms --------------------------------------------------------------------------
 
 insert into clinics (public_id, code, name, address, phone_number, email, description, status)
 select gen_random_uuid(), v.code, v.name, v.address, v.phone, v.email, v.description, 'OPENING'
 from (values
-  ('AT-Q1', 'Phòng khám Đa khoa An Tâm - Quận 1',
-   '12 Nguyễn Thị Minh Khai, Quận 1, TP. Hồ Chí Minh', '028 3800 0001', 'q1@example.com',
-   'Cơ sở trung tâm, khám tổng quát và chuyên khoa'),
-  ('AT-TD', 'Phòng khám Đa khoa An Tâm - Thủ Đức',
-   '45 Võ Văn Ngân, TP. Thủ Đức, TP. Hồ Chí Minh', '028 3800 0002', 'thuduc@example.com',
-   'Cơ sở khu Đông, gần làng đại học'),
-  ('AT-Q7', 'Phòng khám Đa khoa An Tâm - Quận 7',
-   '88 Nguyễn Văn Linh, Quận 7, TP. Hồ Chí Minh', '028 3800 0003', 'q7@example.com',
-   'Cơ sở khu Nam')
+  ('AT-Q1', 'Trung tâm Y khoa An Tâm - Quận 1',
+   '12 Nguyễn Thị Minh Khai, Quận 1, TP. Hồ Chí Minh', '028 3822 0101', 'q1@antam.example',
+   'Cơ sở trung tâm, tiếp nhận khám nội tổng quát và các chuyên khoa'),
+  ('AT-TD', 'Trung tâm Y khoa An Tâm - Thủ Đức',
+   '45 Võ Văn Ngân, TP. Thủ Đức, TP. Hồ Chí Minh', '028 3722 0102', 'thuduc@antam.example',
+   'Cơ sở khu Đông, phục vụ người dân TP. Thủ Đức và khu vực lân cận'),
+  ('AT-Q7', 'Trung tâm Y khoa An Tâm - Quận 7',
+   '88 Nguyễn Văn Linh, Quận 7, TP. Hồ Chí Minh', '028 3772 0103', 'q7@antam.example',
+   'Cơ sở khu Nam, tiếp nhận khám tổng quát và khám theo chuyên khoa')
 ) as v(code, name, address, phone, email, description)
-on conflict do nothing;
+on conflict (code) do update set
+  name = excluded.name,
+  address = excluded.address,
+  phone_number = excluded.phone_number,
+  email = excluded.email,
+  description = excluded.description,
+  status = excluded.status;
 
 insert into rooms (public_id, clinic_id, code, name, status)
 select gen_random_uuid(), c.id, v.code, v.name, 'OPENING'
 from clinics c
 cross join (values
-  ('P101', 'Phòng khám 101'), ('P102', 'Phòng khám 102'), ('P103', 'Phòng khám 103')
+  ('P101', 'Phòng khám đa khoa 01'),
+  ('P102', 'Phòng khám đa khoa 02'),
+  ('P103', 'Phòng khám đa khoa 03')
 ) as v(code, name)
 where c.code in ('AT-Q1', 'AT-TD', 'AT-Q7')
+on conflict (clinic_id, code) do update set
+  name = excluded.name,
+  status = excluded.status;
+
+-- Assign all demo medical staff to every demo clinic.
+
+insert into clinic_staffs (clinic_id, staff_id)
+select c.id, s.id
+from clinics c
+cross join staffs s
+join users u on u.id = s.user_id
+where c.code in ('AT-Q1', 'AT-TD', 'AT-Q7')
+  and u.username like 'demo\_lt%'
 on conflict do nothing;
 
 -- Specialties and doctors --------------------------------------------------------------------
@@ -68,8 +115,13 @@ values
   ('TMH', 'Tai Mũi Họng', 'Bệnh lý tai, mũi, xoang và họng'),
   ('SANPHU', 'Sản phụ khoa', 'Chăm sóc sức khỏe phụ nữ và thai sản'),
   ('CXK', 'Cơ xương khớp', 'Thoái hóa khớp, viêm khớp, đau cột sống'),
-  ('MAT', 'Mắt', 'Khám thị lực và các bệnh lý về mắt')
-on conflict do nothing;
+  ('MAT', 'Mắt', 'Khám thị lực và các bệnh lý về mắt'),
+  ('RHM', 'Răng Hàm Mặt', 'Khám răng, nướu và các bệnh lý vùng hàm mặt'),
+  ('CDHA', 'Chẩn đoán hình ảnh', 'Thực hiện và đọc kết quả siêu âm, X-quang')
+on conflict (code) do update set
+  name = excluded.name,
+  description = excluded.description,
+  active = true;
 
 insert into doctors (public_id, user_id, code, name, degree, experience, status)
 select gen_random_uuid(), u.id, v.code, v.name, v.degree, v.experience, 'WORKING'
@@ -101,29 +153,77 @@ on conflict do nothing;
 
 -- Medical items, packages and standalone services --------------------------------------------
 
-insert into medical_items (public_id, name, type, price, description, instruction)
-select gen_random_uuid(), v.name, v.type, v.price, v.description, v.instruction
-from (values
+create temporary table demo_medical_items (
+  name text, type text, price numeric, description text, instruction text
+) on commit drop;
+
+insert into demo_medical_items values
   ('Khám nội tổng quát', 'CLINICAL', 150000, 'Khám lâm sàng, đo sinh hiệu', null),
   ('Khám nhi', 'CLINICAL', 150000, 'Khám lâm sàng và đánh giá tăng trưởng',
    'Mang theo sổ tiêm chủng'),
   ('Khám phụ khoa', 'CLINICAL', 200000, 'Khám phụ khoa định kỳ',
    'Không đến khám trong kỳ kinh nguyệt'),
+  ('Khám mắt', 'CLINICAL', 120000, 'Khám thị lực và các bệnh lý thường gặp ở mắt', null),
+  ('Khám tai mũi họng', 'CLINICAL', 150000, 'Khám tai, mũi, xoang và họng', null),
+  ('Khám răng hàm mặt', 'CLINICAL', 150000, 'Khám răng, nướu và vùng hàm mặt', null),
+  ('Khám da liễu', 'CLINICAL', 150000, 'Khám các bệnh lý da, tóc và móng', null),
+  ('Khám tim mạch', 'CLINICAL', 200000, 'Khám và đánh giá nguy cơ tim mạch', null),
+  ('Khám cơ xương khớp', 'CLINICAL', 180000, 'Khám đau và bệnh lý cơ xương khớp', null),
   ('Tổng phân tích tế bào máu', 'LAB', 90000, 'Công thức máu', null),
   ('Đường huyết lúc đói', 'LAB', 40000, 'Định lượng glucose máu',
    'Nhịn ăn ít nhất 8 giờ'),
+  ('HbA1c', 'LAB', 90000, 'Đánh giá đường huyết trung bình trong khoảng 2-3 tháng', null),
+  ('Creatinine máu', 'LAB', 50000, 'Đánh giá chức năng thận', null),
+  ('Men gan AST, ALT', 'LAB', 80000, 'Định lượng enzyme gan AST và ALT', null),
   ('Bộ mỡ máu', 'LAB', 160000, 'Cholesterol, HDL, LDL, Triglyceride', 'Nhịn ăn ít nhất 8 giờ'),
+  ('Urea máu', 'LAB', 50000, 'Định lượng urea hỗ trợ đánh giá chức năng thận', null),
+  ('HBsAg', 'LAB', 120000, 'Sàng lọc kháng nguyên bề mặt vi-rút viêm gan B', null),
+  ('Anti-HBs', 'LAB', 120000, 'Định lượng kháng thể kháng vi-rút viêm gan B', null),
+  ('Anti-HCV', 'LAB', 150000, 'Sàng lọc kháng thể vi-rút viêm gan C', null),
+  ('Acid uric máu', 'LAB', 50000, 'Định lượng acid uric trong máu', null),
+  ('AFP', 'LAB', 180000, 'Xét nghiệm dấu ấn AFP hỗ trợ đánh giá bệnh lý gan', null),
+  ('CEA', 'LAB', 180000, 'Xét nghiệm dấu ấn CEA hỗ trợ đánh giá bệnh lý tiêu hóa', null),
+  ('CA-125', 'LAB', 220000, 'Xét nghiệm dấu ấn CA-125 theo chỉ định lâm sàng', null),
+  ('PSA', 'LAB', 180000, 'Xét nghiệm PSA theo chỉ định lâm sàng', null),
+  ('Pap smear', 'LAB', 250000, 'Xét nghiệm tế bào học cổ tử cung', null),
+  ('HPV DNA', 'LAB', 850000, 'Xét nghiệm HPV nguy cơ cao theo chỉ định lâm sàng', null),
+  ('Máu ẩn trong phân FOB', 'LAB', 120000, 'Xét nghiệm máu ẩn trong phân', null),
+  ('Calci máu', 'LAB', 50000, 'Định lượng calci toàn phần trong máu', null),
+  ('Vitamin D', 'LAB', 250000, 'Định lượng 25-OH Vitamin D', null),
+  ('Albumin máu', 'LAB', 50000, 'Định lượng albumin huyết thanh', null),
   ('Tổng phân tích nước tiểu', 'LAB', 50000, 'Xét nghiệm nước tiểu', null),
+  ('Đo mật độ xương DXA', 'IMAGING', 450000, 'Đo mật độ xương tại cột sống thắt lưng và cổ xương đùi', null),
+  ('X-quang hai khớp gối', 'IMAGING', 250000, 'Chụp X-quang khớp gối hai bên', null),
   ('Siêu âm bụng tổng quát', 'IMAGING', 180000, 'Siêu âm các cơ quan trong ổ bụng',
    'Uống nhiều nước và nhịn tiểu trước khi siêu âm'),
+  ('Siêu âm tuyến giáp', 'IMAGING', 180000, 'Khảo sát hình thái tuyến giáp', null),
+  ('Siêu âm vú', 'IMAGING', 250000, 'Khảo sát mô tuyến vú theo chỉ định lâm sàng', null),
+  ('Nội soi tai mũi họng NBI', 'IMAGING', 350000, 'Nội soi tai mũi họng với công nghệ NBI', null),
+  ('CT phổi liều thấp', 'IMAGING', 1200000, 'Chụp CT phổi liều thấp theo chỉ định lâm sàng',
+   'Thông báo trước nếu đang mang thai hoặc nghi ngờ mang thai'),
+  ('MRI não', 'IMAGING', 2200000, 'Chụp cộng hưởng từ não theo chỉ định lâm sàng',
+   'Thông báo trước nếu có thiết bị hoặc dị vật kim loại trong cơ thể'),
+  ('Đo InBody', 'OTHER', 100000, 'Phân tích thành phần cơ thể', null),
   ('X-quang ngực thẳng', 'IMAGING', 120000, 'Chụp X-quang tim phổi',
    'Báo trước nếu đang hoặc nghi ngờ mang thai'),
   ('Điện tâm đồ', 'OTHER', 80000, 'Ghi điện tim 12 chuyển đạo', null),
   ('Siêu âm tim', 'IMAGING', 300000, 'Siêu âm Doppler tim', null),
   ('Tiêm vắc xin cúm', 'VACCINATION', 350000, 'Một liều vắc xin cúm mùa',
-   'Báo bác sĩ nếu đang sốt hoặc có tiền sử dị ứng')
-) as v(name, type, price, description, instruction)
-on conflict do nothing;
+   'Báo bác sĩ nếu đang sốt hoặc có tiền sử dị ứng');
+
+-- Update known demo items in place, preserving IDs referenced by packages and services.
+update medical_items i
+set type = d.type,
+    price = d.price,
+    description = d.description,
+    instruction = d.instruction
+from demo_medical_items d
+where i.name = d.name;
+
+insert into medical_items (public_id, name, type, price, description, instruction)
+select gen_random_uuid(), d.name, d.type, d.price, d.description, d.instruction
+from demo_medical_items d
+where not exists (select 1 from medical_items i where i.name = d.name);
 
 create temporary table demo_packages (
   code text, name text, class text, target text, min_age int, max_age int,
@@ -132,33 +232,82 @@ create temporary table demo_packages (
 
 insert into demo_packages values
   ('GOI-TQ-CB', 'Khám sức khỏe tổng quát cơ bản', 'STANDARD', 'BOTH', 18, null, 20, 550000,
-   'Kiểm tra sức khỏe định kỳ cho người trưởng thành', 'Nhịn ăn ít nhất 8 giờ trước khi khám',
+   'Đánh giá sức khỏe định kỳ gồm khám lâm sàng và các xét nghiệm cơ bản cho người trưởng thành.',
+   'Nhịn ăn ít nhất 8 giờ trước khi lấy máu.',
    array['NOI'],
    array['Khám nội tổng quát', 'Tổng phân tích tế bào máu', 'Đường huyết lúc đói',
          'Tổng phân tích nước tiểu']),
-  ('GOI-TQ-NC', 'Khám sức khỏe tổng quát nâng cao', 'ADVANCED', 'BOTH', 18, null, 30, 1250000,
-   'Gói tổng quát kèm chẩn đoán hình ảnh',
-   'Nhịn ăn ít nhất 8 giờ, uống nước và nhịn tiểu trước khi siêu âm',
+  ('GOI-TQ-NC', 'Khám sức khỏe tổng quát nâng cao', 'ADVANCED', 'BOTH', 18, null, 20, 1450000,
+   'Đánh giá sức khỏe tổng quát, chức năng gan thận, mỡ máu và chẩn đoán hình ảnh cơ bản.',
+   'Nhịn ăn ít nhất 8 giờ trước khi lấy máu. Uống nước và nhịn tiểu trước siêu âm bụng.',
    array['NOI'],
-   array['Khám nội tổng quát', 'Tổng phân tích tế bào máu', 'Đường huyết lúc đói', 'Bộ mỡ máu',
-         'Tổng phân tích nước tiểu', 'Siêu âm bụng tổng quát', 'X-quang ngực thẳng',
-         'Điện tâm đồ']),
-  ('GOI-TIM', 'Tầm soát bệnh lý tim mạch', 'SPECIALIZED', 'BOTH', 30, null, 30, 850000,
-   'Phát hiện sớm nguy cơ tim mạch', 'Nhịn ăn ít nhất 8 giờ trước khi khám',
+   array['Khám nội tổng quát', 'Tổng phân tích tế bào máu', 'Đường huyết lúc đói', 'HbA1c',
+         'Creatinine máu', 'Men gan AST, ALT', 'Bộ mỡ máu', 'Tổng phân tích nước tiểu',
+         'Siêu âm bụng tổng quát', 'X-quang ngực thẳng', 'Điện tâm đồ']),
+  ('GOI-TQ-NAM-TC', 'Khám tổng quát nam tiêu chuẩn', 'STANDARD', 'MALE', 18, null, 20, 1840000,
+   'Khám sức khỏe nam giới gồm khám lâm sàng, xét nghiệm chuyển hóa và tầm soát theo chỉ định.',
+   'Nhịn ăn ít nhất 8 giờ trước khi lấy máu.',
+   array['NOI'],
+   array['Khám nội tổng quát', 'Tổng phân tích tế bào máu', 'Đường huyết lúc đói', 'HbA1c',
+         'Creatinine máu', 'Men gan AST, ALT', 'Bộ mỡ máu', 'PSA',
+         'Tổng phân tích nước tiểu', 'Điện tâm đồ', 'X-quang ngực thẳng']),
+  ('GOI-TQ-NU-TC', 'Khám tổng quát nữ tiêu chuẩn', 'STANDARD', 'FEMALE', 18, null, 20, 1840000,
+   'Khám sức khỏe nữ giới gồm khám lâm sàng, phụ khoa, xét nghiệm cơ bản và siêu âm vú.',
+   'Nhịn ăn ít nhất 8 giờ trước khi lấy máu. Không khám phụ khoa trong kỳ kinh nguyệt.',
+   array['NOI', 'SANPHU'],
+   array['Khám nội tổng quát', 'Khám phụ khoa', 'Tổng phân tích tế bào máu',
+         'Đường huyết lúc đói', 'HbA1c', 'Creatinine máu', 'Men gan AST, ALT', 'Bộ mỡ máu',
+         'Pap smear', 'Siêu âm vú', 'Tổng phân tích nước tiểu']),
+  ('GOI-TIM', 'Tầm soát tim mạch cơ bản', 'SPECIALIZED', 'BOTH', 30, null, 20, 1150000,
+   'Đánh giá nguy cơ tim mạch qua khám chuyên khoa, xét nghiệm mỡ máu, điện tâm đồ và siêu âm tim.',
+   'Nhịn ăn ít nhất 8 giờ trước khi lấy máu. Mang theo kết quả khám tim mạch cũ nếu có.',
    array['TIMMACH'],
-   array['Bộ mỡ máu', 'Đường huyết lúc đói', 'Điện tâm đồ', 'Siêu âm tim']),
-  ('GOI-PK', 'Khám phụ khoa định kỳ', 'SPECIALIZED', 'FEMALE', 18, null, 30, 450000,
-   'Chăm sóc sức khỏe phụ nữ', 'Không đến khám trong kỳ kinh nguyệt',
+   array['Khám tim mạch', 'Bộ mỡ máu', 'Đường huyết lúc đói', 'Điện tâm đồ', 'Siêu âm tim']),
+  ('GOI-PK', 'Khám sức khỏe phụ nữ cơ bản', 'SPECIALIZED', 'FEMALE', 18, null, 20, 650000,
+   'Khám phụ khoa định kỳ kết hợp xét nghiệm máu cơ bản và siêu âm bụng.',
+   'Không đến khám trong kỳ kinh nguyệt. Uống nước và nhịn tiểu trước siêu âm.',
    array['SANPHU'],
-   array['Khám phụ khoa', 'Tổng phân tích nước tiểu', 'Siêu âm bụng tổng quát']),
-  ('GOI-NHI', 'Khám sức khỏe định kỳ cho trẻ', 'STANDARD', 'BOTH', 0, 15, 20, 350000,
-   'Theo dõi tăng trưởng và phát triển của trẻ', 'Mang theo sổ tiêm chủng',
-   array['NHI'],
-   array['Khám nhi', 'Tổng phân tích tế bào máu']);
+   array['Khám phụ khoa', 'Tổng phân tích tế bào máu', 'Tổng phân tích nước tiểu',
+         'Siêu âm bụng tổng quát']),
+  ('GOI-NHI', 'Khám sức khỏe định kỳ cho trẻ', 'STANDARD', 'BOTH', 0, 15, 20, 390000,
+   'Khám nhi và đánh giá sức khỏe định kỳ cho trẻ em đến 15 tuổi.',
+   'Mang theo sổ tiêm chủng và hồ sơ khám bệnh trước đây nếu có.',
+   array['NHI'], array['Khám nhi', 'Tổng phân tích tế bào máu']),
+  ('GOI-TIENHONNHAN', 'Khám sức khỏe tiền hôn nhân', 'SPECIALIZED', 'BOTH', 18, null, 20, 890000,
+   'Đánh giá sức khỏe tổng quát và sàng lọc một số bệnh truyền nhiễm trước hôn nhân.',
+   'Nhịn ăn ít nhất 8 giờ trước khi lấy máu.',
+   array['NOI'],
+   array['Khám nội tổng quát', 'Tổng phân tích tế bào máu', 'Đường huyết lúc đói',
+         'Creatinine máu', 'HBsAg', 'Anti-HCV', 'Tổng phân tích nước tiểu']),
+  ('GOI-CXK-50', 'Tầm soát cơ xương khớp từ 50 tuổi', 'SPECIALIZED', 'BOTH', 50, null, 20, 1250000,
+   'Đánh giá sức khỏe xương khớp, mật độ xương và nguy cơ loãng xương.',
+   'Thông báo trước nếu đang mang thai hoặc nghi ngờ mang thai.',
+   array['CXK'],
+   array['Khám cơ xương khớp', 'Đo mật độ xương DXA', 'X-quang hai khớp gối',
+         'Calci máu', 'Vitamin D', 'Albumin máu']);
 
 insert into medical_packages (public_id, code, name)
 select gen_random_uuid(), p.code, p.name from demo_packages p
-on conflict do nothing;
+on conflict (code) do update set name = excluded.name;
+
+-- Keep the seeded package version aligned with its canonical demo definition.
+update package_versions v
+set code = p.code,
+    name = p.name,
+    class = p.class,
+    target = p.target,
+    min_age = p.min_age,
+    max_age = p.max_age,
+    consultation_minutes = p.minutes,
+    unit_price = p.price,
+    description = p.description,
+    instruction = p.instruction,
+    status = 'OPENING',
+    effective_from = least(v.effective_from, now()),
+    effective_to = null
+from demo_packages p
+join medical_packages m on m.code = p.code
+where v.package_id = m.id and v.version = 'v1.0';
 
 insert into package_versions (package_id, version, code, name, class, target, min_age, max_age,
                               consultation_minutes, unit_price, description, instruction, status,
@@ -167,7 +316,7 @@ select m.id, 'v1.0', p.code, p.name, p.class, p.target, p.min_age, p.max_age, p.
        p.description, p.instruction, 'OPENING', now()
 from demo_packages p
 join medical_packages m on m.code = p.code
--- A package that already has any version was edited through the API; leave it alone.
+-- Do not create a seeded version if this package already has a separately managed version.
 where not exists (select 1 from package_versions v where v.package_id = m.id);
 
 insert into package_version_items (package_version_id, item_id, "position", quantity,
@@ -178,7 +327,11 @@ join medical_packages m on m.code = p.code
 join package_versions v on v.package_id = m.id and v.version = 'v1.0'
 cross join lateral unnest(p.items) with ordinality as x(item_name, position)
 join medical_items i on i.name = x.item_name
-on conflict do nothing;
+on conflict (item_id, package_version_id) do update set
+  position = excluded.position,
+  quantity = excluded.quantity,
+  item_name_snapshot = excluded.item_name_snapshot,
+  instruction_snapshot = excluded.instruction_snapshot;
 
 insert into package_specialities (package_id, specialty_id)
 select m.id, s.id
@@ -189,22 +342,46 @@ join specialties s on s.code = x.specialty_code
 on conflict do nothing;
 
 create temporary table demo_services (
-  name text, minutes int, price numeric, target text, description text, instruction text,
-  item text
+  name text, minutes int, price numeric, target text, min_age int, max_age int,
+  description text, instruction text, item text
 ) on commit drop;
 
 insert into demo_services values
-  ('Khám nội theo yêu cầu', 20, 200000, 'BOTH', 'Khám nội khoa một lần', null,
+  ('Khám nội theo yêu cầu', 20, 180000, 'BOTH', 0, null,
+   'Khám và tư vấn các vấn đề nội khoa thường gặp.', null,
    'Khám nội tổng quát'),
-  ('Đo điện tim', 20, 100000, 'BOTH', 'Đo và đọc kết quả điện tâm đồ', null, 'Điện tâm đồ'),
-  ('Siêu âm bụng', 30, 200000, 'BOTH', 'Siêu âm bụng tổng quát',
+  ('Khám tim mạch', 20, 250000, 'BOTH', 18, null,
+   'Khám chuyên khoa và đánh giá nguy cơ tim mạch.', null, 'Khám tim mạch'),
+  ('Đo điện tim', 20, 100000, 'BOTH', 0, null,
+   'Ghi và trả kết quả điện tâm đồ 12 chuyển đạo.', null, 'Điện tâm đồ'),
+  ('Siêu âm bụng', 30, 200000, 'BOTH', 0, null, 'Siêu âm các cơ quan trong ổ bụng.',
    'Uống nhiều nước và nhịn tiểu trước khi siêu âm', 'Siêu âm bụng tổng quát'),
-  ('Tiêm phòng cúm', 20, 380000, 'BOTH', 'Khám sàng lọc và tiêm vắc xin cúm',
-   'Báo bác sĩ nếu đang sốt hoặc có tiền sử dị ứng', 'Tiêm vắc xin cúm');
+  ('Tiêm phòng cúm', 20, 380000, 'BOTH', 6, null,
+   'Khám sàng lọc và tiêm một liều vắc xin cúm mùa.',
+   'Báo nhân viên y tế nếu đang sốt hoặc có tiền sử dị ứng',
+   'Tiêm vắc xin cúm'),
+  ('Khám mắt', 20, 150000, 'BOTH', 0, null,
+   'Khám thị lực và tư vấn các vấn đề về mắt.', null, 'Khám mắt'),
+  ('Khám tai mũi họng', 20, 180000, 'BOTH', 0, null,
+   'Khám tai, mũi, xoang và họng.', null, 'Khám tai mũi họng'),
+  ('Khám da liễu', 20, 180000, 'BOTH', 0, null,
+   'Khám và tư vấn các bệnh lý da, tóc và móng.', null, 'Khám da liễu');
 
-insert into medical_services (public_id, name, duration_minutes, price, target, description,
-                              instruction)
-select gen_random_uuid(), s.name, s.minutes, s.price, s.target, s.description, s.instruction
+update medical_services m
+set duration_minutes = s.minutes,
+    price = s.price,
+    target = s.target,
+    min_age = s.min_age,
+    max_age = s.max_age,
+    description = s.description,
+    instruction = s.instruction
+from demo_services s
+where m.name = s.name;
+
+insert into medical_services (public_id, name, duration_minutes, price, target, min_age, max_age,
+                              description, instruction)
+select gen_random_uuid(), s.name, s.minutes, s.price, s.target, s.min_age, s.max_age,
+       s.description, s.instruction
 from demo_services s
 where not exists (select 1 from medical_services m where m.name = s.name);
 
@@ -310,6 +487,66 @@ where u.username like 'demo\_bs%'
   and not exists (select 1 from doctor_schedule_slots x where x.schedule_id = s.id)
 on conflict do nothing;
 
+-- One confirmed appointment for demo_bn01, created once: later runs leave the appointment, its
+-- slots and its history as they are.
+
+with picked_slot as (
+  select sl.schedule_id, sl.start_at
+  from doctor_schedule_slots sl
+  join doctor_schedules ds on ds.id = sl.schedule_id
+  join doctors d on d.id = ds.doctor_id
+  join users du on du.id = d.user_id
+  -- A 20 minute visit takes this slot and the one right after it; both must be free.
+  join doctor_schedule_slots nx on nx.schedule_id = sl.schedule_id and nx.start_at = sl.end_at
+  where du.username like 'demo\_bs%'
+    and ds.status = 'OPEN'
+    and sl.status = 'AVAILABLE'
+    and nx.status = 'AVAILABLE'
+    and sl.start_at > now()
+    and not exists (
+      select 1 from appointment_slots x
+      where x.slot_id in (sl.id, nx.id) and x.released_at is null
+    )
+    and not exists (select 1 from appointments where code = 'DEMO-BN01-001')
+  order by sl.start_at, sl.schedule_id
+  limit 1
+),
+demo_patient as (
+  select p.id
+  from patients p
+  join users u on u.id = p.user_id
+  where u.username = 'demo_bn01'
+),
+inserted as (
+  insert into appointments (
+    public_id, code, patient_id, schedule_id, start_at, end_at, status, source,
+    price_snapshot, deposit_required, cancellation_policy_snapshot,
+    created_at, updated_at
+  )
+  select gen_random_uuid(), 'DEMO-BN01-001',
+         dp.id, ps.schedule_id, ps.start_at, ps.start_at + interval '20 minutes',
+         'CONFIRMED', 'ONLINE', 300000, 0,
+         '{"freeCancellationHours":24,"eligibleDepositRefundPercent":100}',
+         now(), now()
+  from demo_patient dp cross join picked_slot ps
+  on conflict (code) do nothing
+  returning id, patient_id, schedule_id, start_at, end_at
+),
+reserved as (
+  insert into appointment_slots (appointment_id, slot_id, reserved_at, released_at)
+  select i.id, sl.id, now(), null
+  from inserted i
+  join doctor_schedule_slots sl
+    on sl.schedule_id = i.schedule_id and sl.start_at >= i.start_at and sl.start_at < i.end_at
+)
+insert into appointment_histories (
+  appointment_id, action, actor, actor_patient_id,
+  new_status, new_schedule_id, new_start_at, new_end_at, created_at
+)
+select i.id, 'CREATED', 'PATIENT', i.patient_id,
+       'CONFIRMED', i.schedule_id, i.start_at, i.end_at, now()
+from inserted i;
+
 commit;
 
 -- Summary of the demo rows.
@@ -319,10 +556,13 @@ union all select 'rooms', count(*) from rooms r join clinics c on c.id = r.clini
   where c.code in ('AT-Q1', 'AT-TD', 'AT-Q7')
 union all select 'doctors', count(*) from doctors d join users u on u.id = d.user_id
   where u.username like 'demo\_bs%'
+union all select 'medical_staff', count(*) from staffs s join users u on u.id = s.user_id
+  where u.username like 'demo\_lt%'
 union all select 'patients', count(*) from patients p join users u on u.id = p.user_id
   where u.username like 'demo\_bn%'
 union all select 'packages', count(*) from medical_packages
-  where code in ('GOI-TQ-CB', 'GOI-TQ-NC', 'GOI-TIM', 'GOI-PK', 'GOI-NHI')
+  where code in ('GOI-TQ-CB', 'GOI-TQ-NC', 'GOI-TQ-NAM-TC', 'GOI-TQ-NU-TC',
+                 'GOI-TIM', 'GOI-PK', 'GOI-NHI', 'GOI-TIENHONNHAN', 'GOI-CXK-50')
 union all select 'schedules', count(*) from doctor_schedules s join doctors d on d.id = s.doctor_id
   join users u on u.id = d.user_id where u.username like 'demo\_bs%'
 union all select 'slots', count(*) from doctor_schedule_slots x
