@@ -226,6 +226,18 @@ public class AuthService {
   }
 
   /**
+   * Tells whether a password reset code is right, without using it up or changing the account. The
+   * code is checked again by {@link #resetPassword}. Every failure, unknown email included, is the
+   * same error.
+   */
+  public void verifyResetCode(AuthDtos.VerifyResetCodeRequest request) {
+    User user = findActiveByEmail(request.email());
+    if (user == null || !otpStore.verify(user.getId(), OtpPurpose.PASSWORD_RESET, request.code())) {
+      throw invalidOtp();
+    }
+  }
+
+  /**
    * Sets a new password after the emailed code is confirmed and ends every session of the account.
    * Proving the code also proves the user reads this mailbox, so an unverified email becomes
    * verified. The user is not logged in; they sign in with the new password.
