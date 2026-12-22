@@ -1,11 +1,11 @@
 package com.se100.clinic.auth;
 
+import com.se100.clinic.shared.mail.Mail;
+import com.se100.clinic.shared.mail.MailService;
 import java.time.Duration;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.mail.SimpleMailMessage;
-import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
@@ -21,18 +21,15 @@ import org.springframework.transaction.event.TransactionalEventListener;
 @ConditionalOnProperty(name = "app.security.jwt.enabled", havingValue = "true")
 class AuthMailListener {
   private final OtpStore otpStore;
-  private final JavaMailSender mailSender;
-  private final String from;
+  private final MailService mailService;
   private final long ttlMinutes;
 
   AuthMailListener(
       OtpStore otpStore,
-      JavaMailSender mailSender,
-      @Value("${app.notification.mail-from:no-reply@clinic.local}") String from,
+      MailService mailService,
       @Value("${app.security.otp.ttl:10m}") Duration ttl) {
     this.otpStore = otpStore;
-    this.mailSender = mailSender;
-    this.from = from;
+    this.mailService = mailService;
     this.ttlMinutes = Math.max(1, ttl.toMinutes());
   }
 
@@ -42,12 +39,7 @@ class AuthMailListener {
   public void send(OtpRequested event) {
     try {
       String code = otpStore.issue(event.userId(), event.purpose());
-      SimpleMailMessage message = new SimpleMailMessage();
-      message.setFrom(from);
-      message.setTo(event.email());
-      message.setSubject(subject(event.purpose()));
-      message.setText(body(event.purpose(), code));
-      mailSender.send(message);
+      mailService.send(mail(event, code));
     } catch (RuntimeException e) {
       // Only the user id and the error type: the address and the code must stay out of logs.
       log.warn(
@@ -58,24 +50,31 @@ class AuthMailListener {
     }
   }
 
-  private static String subject(OtpPurpose purpose) {
+  /** The code also leads the subject, so it can be read from the inbox or a notification. */
+  private Mail mail(OtpRequested event, String code) {
+    Wording wording = wording(event.purpose());
+    String note =
+        "Mã có hiệu lực trong "
+            + ttlMinutes
+            + " phút. Không chia sẻ mã này với bất kỳ ai."
+            + "\nNếu bạn không yêu cầu, hãy bỏ qua email này.";
+    return Mail.code(
+        event.email(),
+        code + " là mã " + wording.codeName() + " của bạn",
+        wording.heading(),
+        wording.intro(),
+        code,
+        note);
+  }
+
+  private static Wording wording(OtpPurpose purpose) {
     return switch (purpose) {
-      case EMAIL_VERIFICATION -> "Mã xác minh email";
-      case PASSWORD_RESET -> "Mã đặt lại mật khẩu";
+      case EMAIL_VERIFICATION ->
+          new Wording("xác minh email", "Xác minh email", "Dùng mã sau để xác minh email của bạn.");
+      case PASSWORD_RESET ->
+          new Wording("đặt lại mật khẩu", "Đặt lại mật khẩu", "Dùng mã sau để đặt lại mật khẩu.");
     };
   }
 
-  private String body(OtpPurpose purpose, String code) {
-    String intro =
-        switch (purpose) {
-          case EMAIL_VERIFICATION -> "Mã xác minh email của bạn là: ";
-          case PASSWORD_RESET -> "Mã đặt lại mật khẩu của bạn là: ";
-        };
-    return intro
-        + code
-        + "\n\nMã có hiệu lực trong "
-        + ttlMinutes
-        + " phút. Không chia sẻ mã này với bất kỳ ai."
-        + "\nNếu bạn không yêu cầu, hãy bỏ qua email này.";
-  }
+  private record Wording(String codeName, String heading, String intro) {}
 }

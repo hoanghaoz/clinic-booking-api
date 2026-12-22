@@ -7,17 +7,16 @@ import com.se100.clinic.patient.PatientDtos.PatientContact;
 import com.se100.clinic.patient.PatientService;
 import com.se100.clinic.shared.error.BusinessException;
 import com.se100.clinic.shared.error.CommonErrorCode;
+import com.se100.clinic.shared.mail.Mail;
+import com.se100.clinic.shared.mail.MailService;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.mail.MailException;
-import org.springframework.mail.SimpleMailMessage;
-import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.stereotype.Service;
 
 /**
@@ -52,21 +51,18 @@ public class EmailNotificationService implements NotificationStrategy {
 
   private final NotificationRepository notificationRepository;
   private final PatientService patientService;
-  private final JavaMailSender mailSender;
+  private final MailService mailService;
   private final Clock clock;
-  private final String from;
 
   EmailNotificationService(
       NotificationRepository notificationRepository,
       PatientService patientService,
-      JavaMailSender mailSender,
-      Clock clock,
-      @Value("${app.notification.mail-from:no-reply@clinic.local}") String from) {
+      MailService mailService,
+      Clock clock) {
     this.notificationRepository = notificationRepository;
     this.patientService = patientService;
-    this.mailSender = mailSender;
+    this.mailService = mailService;
     this.clock = clock;
-    this.from = from;
   }
 
   @Override
@@ -101,7 +97,7 @@ public class EmailNotificationService implements NotificationStrategy {
         notificationRepository.findByDeduplicationKey(dedupKey).orElseThrow();
 
     try {
-      mailSender.send(buildMail(notification));
+      mailService.send(toMail(notification));
       markSent(notification);
     } catch (MailException e) {
       markFailed(notification, e);
@@ -123,7 +119,7 @@ public class EmailNotificationService implements NotificationStrategy {
     Notification notification =
         notificationRepository.findByDeduplicationKey(dedupKey).orElseThrow();
     try {
-      mailSender.send(buildMail(notification));
+      mailService.send(toMail(notification));
       markSent(notification);
       return true;
     } catch (MailException e) {
@@ -197,13 +193,9 @@ public class EmailNotificationService implements NotificationStrategy {
     return notification;
   }
 
-  private SimpleMailMessage buildMail(Notification notification) {
-    SimpleMailMessage mail = new SimpleMailMessage();
-    mail.setFrom(from);
-    mail.setTo(notification.getRecipientEmail());
-    mail.setSubject(notification.getTitle());
-    mail.setText(notification.getContent());
-    return mail;
+  private Mail toMail(Notification notification) {
+    return Mail.message(
+        notification.getRecipientEmail(), notification.getTitle(), notification.getContent());
   }
 
   private String buildDedupKey(NotificationRequest request) {

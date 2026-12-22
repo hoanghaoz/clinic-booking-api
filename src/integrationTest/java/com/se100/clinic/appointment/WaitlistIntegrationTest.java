@@ -13,6 +13,8 @@ import com.se100.clinic.notification.WaitlistNotificationService;
 import com.se100.clinic.schedule.ScheduleDtos.SaveScheduleRequest;
 import com.se100.clinic.schedule.ScheduleDtos.ScheduleResponse;
 import com.se100.clinic.schedule.ScheduleService;
+import com.se100.clinic.shared.mail.Mail;
+import com.se100.clinic.shared.mail.MailService;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.HashMap;
@@ -36,8 +38,6 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mail.MailSendException;
-import org.springframework.mail.SimpleMailMessage;
-import org.springframework.mail.javamail.JavaMailSenderImpl;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
@@ -63,13 +63,13 @@ class WaitlistIntegrationTest extends AbstractIntegrationTest {
   @Autowired private WaitlistExpiryJob expiryJob;
   @Autowired private WaitlistNotificationService notificationService;
 
-  @MockitoBean private JavaMailSenderImpl mailSender;
+  @MockitoBean private MailService mailService;
 
   private record PatientAccount(long patientId, long userId, String token) {}
 
   @BeforeEach
   void resetMailMock() {
-    reset(mailSender);
+    reset(mailService);
   }
 
   /**
@@ -172,8 +172,8 @@ class WaitlistIntegrationTest extends AbstractIntegrationTest {
               emailsSent.incrementAndGet();
               return null;
             })
-        .when(mailSender)
-        .send(any(SimpleMailMessage.class));
+        .when(mailService)
+        .send(any(Mail.class));
 
     // Holder cancels appointment -> VIP #3 automatically offered HELD slot + notified
     // (IN_APP+EMAIL).
@@ -505,9 +505,7 @@ class WaitlistIntegrationTest extends AbstractIntegrationTest {
                     .get("publicId"));
 
     // Edge case #11: fail SMTP on the initial offer dispatch.
-    doThrow(new MailSendException("Simulated SMTP outage"))
-        .when(mailSender)
-        .send(any(SimpleMailMessage.class));
+    doThrow(new MailSendException("Simulated SMTP outage")).when(mailService).send(any(Mail.class));
 
     assertThat(
             patch(
@@ -537,15 +535,15 @@ class WaitlistIntegrationTest extends AbstractIntegrationTest {
         .containsEntry("attempt_count", 1);
 
     // Recover SMTP, make retry due immediately, and invoke retry twice -> sent once, zero dupes!
-    reset(mailSender);
+    reset(mailService);
     AtomicInteger retryEmails = new AtomicInteger();
     doAnswer(
             inv -> {
               retryEmails.incrementAndGet();
               return null;
             })
-        .when(mailSender)
-        .send(any(SimpleMailMessage.class));
+        .when(mailService)
+        .send(any(Mail.class));
     jdbc.update(
         "update notifications set next_attempt_at = now() - interval '1 second' where waitlist_id = ?",
         internalWaitlistId);

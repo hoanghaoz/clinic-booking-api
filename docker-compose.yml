@@ -33,7 +33,7 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:${DB_PORT:-5432}/${DB_NAME:-clinic_booking}
       SPRING_DATASOURCE_USERNAME: ${DB_USERNAME:-clinic}
       SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD:-clinic}
-      SPRING_MAIL_HOST: mailpit
+      SPRING_MAIL_HOST: ${COMPOSE_MAIL_HOST:-mailpit}
       SPRING_MAIL_PORT: ${MAIL_PORT:-1025}
       SPRING_RABBITMQ_HOST: message-queue
       SPRING_RABBITMQ_PORT: 5672
