@@ -1,26 +1,67 @@
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.svg">
+  <img src="docs/assets/logo-light.svg" alt="Clinic Booking" height="96">
+</picture>
+
 # clinic-booking-api
 
-Backend cho Hệ thống quản lý đặt lịch khám bệnh & dịch vụ y tế (chuỗi phòng khám nhiều chi
-nhánh) — xem mô tả nghiệp vụ đầy đủ ở [`docs/de-tai.md`](docs/de-tai.md).
+Backend cho hệ thống đặt lịch khám bệnh và dịch vụ y tế của chuỗi phòng khám nhiều chi nhánh.
 
-- **Stack:** Java 25 + Spring Boot 4.1.1 + Gradle (Kotlin DSL, dùng qua Gradle Wrapper) +
-  PostgreSQL + Flyway.
-- **FE:** ReactJS, nằm ở **repo riêng** (không phải repo này).
-- **Kiến trúc:** Modular Monolith, package-by-feature phẳng (xem mục "Kiến trúc & quy tắc
-  module" bên dưới).
-- Lý do các lựa chọn kỹ thuật và việc để dành làm sau (Modulith, JWT...):
-  [`docs/setup/DECISIONS.md`](docs/setup/DECISIONS.md).
-- **Luồng đặt lịch và khám bệnh** (sequence diagram theo code đang chạy):
-  [`docs/sequence-diagrams.md`](docs/sequence-diagrams.md), tóm tắt ở mục
-  [Luồng nghiệp vụ chính](#luồng-nghiệp-vụ-chính).
-- Người mới học Java/Spring (từ nền C#/NestJS) nên đọc
-  [`docs/JAVA_FOR_NESTJS_DEVS.md`](docs/JAVA_FOR_NESTJS_DEVS.md) trước.
-- **Quy ước API chung với FE** (dạng response, phân trang/lọc/sắp xếp, mã lỗi) — bắt buộc đọc
-  trước khi viết endpoint đầu tiên:
-  [`docs/conventions/api-conventions.md`](docs/conventions/api-conventions.md).
+[![CI](https://github.com/hoanghaoz/clinic-booking-api/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/hoanghaoz/clinic-booking-api/actions/workflows/ci.yml)
+
+[Chạy local](#chạy-local-từng-bước) · [Module](#bảng-module) · [Luồng nghiệp vụ](#luồng-nghiệp-vụ-chính) · [Quy ước API](docs/conventions/api-conventions.md)
+
+</div>
+
+Hệ thống lo trọn một lượt khám: bệnh nhân tìm giờ trống và đặt lịch, trả cọc nếu có, quầy tiếp nhận
+bằng mã QR, bác sĩ khám và chỉ định, rồi quyết toán, xuất hóa đơn và trả kết quả. Mô tả nghiệp vụ đầy
+đủ ở [`docs/de-tai.md`](docs/de-tai.md). Frontend ReactJS nằm ở **repo riêng**.
+
+## Tech stack
+
+<table>
+  <tr>
+    <td align="center" width="140"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.17.0/icons/java/java-original.svg" width="40" height="40" alt="Java 25"><br><b>Java 25</b><br><sub>Ngôn ngữ</sub></td>
+    <td align="center" width="140"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.17.0/icons/spring/spring-original.svg" width="40" height="40" alt="Spring Boot 4.1"><br><b>Spring Boot 4.1</b><br><sub>Web, Security, AMQP, Mail</sub></td>
+    <td align="center" width="140"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.17.0/icons/spring/spring-original.svg" width="40" height="40" alt="Spring AI 2.0"><br><b>Spring AI 2.0</b><br><sub>Trợ lý đặt lịch</sub></td>
+    <td align="center" width="140"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.17.0/icons/hibernate/hibernate-original.svg" width="40" height="40" alt="Hibernate / JPA"><br><b>Hibernate / JPA</b><br><sub>ORM</sub></td>
+    <td align="center" width="140"><img src="https://cdn.simpleicons.org/gradle/1BA8CB" width="40" height="40" alt="Gradle"><br><b>Gradle</b><br><sub>Build, Kotlin DSL</sub></td>
+  </tr>
+  <tr>
+    <td align="center" width="140"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.17.0/icons/postgresql/postgresql-original.svg" width="40" height="40" alt="PostgreSQL 17"><br><b>PostgreSQL 17</b><br><sub>Database</sub></td>
+    <td align="center" width="140"><img src="https://cdn.simpleicons.org/flyway/CC0200" width="40" height="40" alt="Flyway"><br><b>Flyway</b><br><sub>Migration</sub></td>
+    <td align="center" width="140"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.17.0/icons/rabbitmq/rabbitmq-original.svg" width="40" height="40" alt="RabbitMQ 4.4"><br><b>RabbitMQ 4.4</b><br><sub>Gửi thông báo qua outbox</sub></td>
+    <td align="center" width="140"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.17.0/icons/swagger/swagger-original.svg" width="40" height="40" alt="OpenAPI / Swagger"><br><b>OpenAPI / Swagger</b><br><sub>Tài liệu API</sub></td>
+    <td align="center" width="140"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.17.0/icons/junit/junit-original.svg" width="40" height="40" alt="JUnit"><br><b>JUnit</b><br><sub>Kèm Testcontainers</sub></td>
+  </tr>
+  <tr>
+    <td align="center" width="140"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.17.0/icons/docker/docker-original.svg" width="40" height="40" alt="Docker"><br><b>Docker</b><br><sub>Hạ tầng local</sub></td>
+    <td align="center" width="140"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.17.0/icons/githubactions/githubactions-original.svg" width="40" height="40" alt="GitHub Actions"><br><b>GitHub Actions</b><br><sub>CI</sub></td>
+    <td align="center" width="140"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.17.0/icons/prometheus/prometheus-original.svg" width="40" height="40" alt="Prometheus"><br><b>Prometheus</b><br><sub>Metrics, cảnh báo</sub></td>
+    <td align="center" width="140"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.17.0/icons/grafana/grafana-original.svg" width="40" height="40" alt="Grafana"><br><b>Grafana</b><br><sub>Xem metrics</sub></td>
+    <td align="center" width="140"><img src="https://cdn.simpleicons.org/jsonwebtokens/D63AFF" width="40" height="40" alt="JWT"><br><b>JWT</b><br><sub>Đăng nhập, phân quyền</sub></td>
+  </tr>
+</table>
+
+Kiến trúc là Modular Monolith, package-by-feature phẳng (xem
+[Kiến trúc & quy tắc module](#kiến-trúc--quy-tắc-module)).
+
+## Tài liệu nên đọc
+
+| Tài liệu | Khi nào cần |
+|---|---|
+| [Quy ước API](docs/conventions/api-conventions.md) | **Bắt buộc đọc** trước khi viết endpoint đầu tiên: dạng response, phân trang, lọc, sắp xếp, mã lỗi |
+| [Quy ước migration](docs/conventions/database-migrations.md) | Trước khi đổi entity hoặc schema |
+| [Sequence diagram](docs/sequence-diagrams.md) | Muốn hiểu luồng đặt lịch và khám bệnh theo code |
+| [Nhật ký quyết định](docs/setup/DECISIONS.md) | Muốn biết vì sao chọn cách làm hiện tại |
+| [Java cho dev NestJS](docs/JAVA_FOR_NESTJS_DEVS.md) | Mới học Java/Spring, đã quen C#/NestJS |
 
 ## Mục lục
 
+- [Tech stack](#tech-stack)
+- [Tài liệu nên đọc](#tài-liệu-nên-đọc)
 - [Chạy local từng bước](#chạy-local-từng-bước)
 - [Danh sách lệnh hay dùng](#danh-sách-lệnh-hay-dùng)
 - [Kiến trúc & quy tắc module](#kiến-trúc--quy-tắc-module)
@@ -85,8 +126,14 @@ nhánh) — xem mô tả nghiệp vụ đầy đủ ở [`docs/de-tai.md`](docs/
 
 5. **Build & chạy app:**
    ```bash
+   export JWT_SECRET="$(openssl rand -base64 48)"
    ./gradlew bootRun
    ```
+   Profile `dev` bật JWT sẵn nên thiếu `JWT_SECRET` (tối thiểu 32 byte) thì app dừng ngay lúc khởi
+   động. Giữ nguyên giá trị này giữa các lần chạy, đổi secret thì access token cũ hết hiệu lực.
+   Có thể tắt bằng `JWT_ENABLED=false`, nhưng khi đó không có API đăng nhập, còn các API đặt lịch,
+   danh sách chờ, doanh nghiệp, báo cáo, thanh toán, thông báo và trợ lý vẫn trả `401`.
+
    Lần đầu chạy sẽ tự tải Gradle distribution + toàn bộ dependency (có thể mất vài phút tuỳ
    mạng). Flyway tự chạy migration khi app khởi động (xem log `Successfully applied N
    migration`). Git hooks KHÔNG cài ở bước này — chúng chỉ được cài bởi `./gradlew build`
@@ -177,30 +224,29 @@ class ModularityTests {
 
 ## Bảng module
 
-Tên package là cột đầu. Chi tiết endpoint cho FE nằm ở [`docs/FE-guide/`](docs/FE-guide/README.md).
+Tên package là cột đầu. Danh sách endpoint đầy đủ xem ở Swagger UI khi chạy profile `dev`.
 
 | Module | Nghiệp vụ | Trạng thái |
 |---|---|---|
-| `auth` | Tài khoản, vai trò, đăng ký, đăng nhập, access JWT, refresh token xoay vòng (cookie httpOnly), đăng xuất | Chạy được. Chưa có màn quản trị tài khoản |
-| `patient` | Hồ sơ bệnh nhân, thẻ điện tử, tra cứu SĐT/CCCD, tiền sử bệnh, hạng bệnh nhân | Chạy được, xem [`patients.md`](docs/FE-guide/patients.md). Mã hóa CCCD chưa làm |
+| `auth` | Tài khoản, vai trò, đăng ký, đăng nhập, access JWT, refresh token xoay vòng (cookie httpOnly), đăng xuất, xác minh email và quên mật khẩu bằng mã OTP | Chạy được. Chưa có màn quản trị tài khoản |
+| `patient` | Hồ sơ bệnh nhân, thẻ điện tử, tra cứu SĐT/CCCD, tiền sử bệnh, hạng bệnh nhân | Chạy được. Mã hóa CCCD chưa làm |
 | `doctor` | Chuyên khoa, bác sĩ | Chạy được. Module mẫu cho cấu trúc controller/service/repository/DTO/test |
 | `employee` | Nhân viên y tế, phân công cơ sở | Dùng nội bộ (`StaffService`) cho quầy tiếp đón và phòng chức năng. Chưa có API quản trị riêng |
 | `facility` | Cơ sở, phòng chức năng | [API quản lý cơ sở và phòng](docs/facility-api.md) |
-| `catalog` | Hạng mục y tế, gói khám có phiên bản | Chạy được, xem [`catalog.md`](docs/FE-guide/catalog.md) |
+| `catalog` | Hạng mục y tế, gói khám có phiên bản | Chạy được |
 | `schedule` | Lịch làm việc, ca, slot, tìm giờ trống, hàng đợi bác sĩ | [Schedule API](docs/schedule-api.md) |
-| `appointment` | Đặt lịch online và tại quầy, phiếu QR, giữ chỗ khi chờ cọc, hủy, đổi lịch, vắng hẹn | [API đặt lịch](docs/booking-api.md), [quản lý lịch hẹn](docs/appointment-management-api.md), [danh sách chờ](docs/waitlist-api.md) (WAIT-01–03) |
+| `appointment` | Đặt lịch online và tại quầy, phiếu QR, giữ chỗ khi chờ cọc, hủy, đổi lịch, vắng hẹn, tái khám, lịch bù, xử lý ca bác sĩ nghỉ, nhắc lịch | [API đặt lịch](docs/booking-api.md), [quản lý lịch hẹn](docs/appointment-management-api.md), [danh sách chờ](docs/waitlist-api.md) (WAIT-01–03), [lịch bù, bác sĩ nghỉ, nhắc lịch](docs/sprint5-appointment-operations.md) |
 | `reception` | Tra cứu, tiếp nhận, phiếu khám, phân luồng phòng | [API tiếp nhận](docs/reception-api.md) |
-| `examination` | Khám, chỉ định phát sinh, kết quả cận lâm sàng, phiếu kết quả, đơn thuốc, bệnh nhân xem kết quả | [API khám bệnh](docs/examination-api.md), [`examinations.md`](docs/FE-guide/examinations.md). Lượt khám chưa tự chuyển `COMPLETED` |
-| `payment` | Tiền cọc qua VNPAY (trang thanh toán, IPN, hỏi lại kết quả, hoàn tiền), hóa đơn | [`payments.md`](docs/FE-guide/payments.md). Chưa chạy thử với sandbox VNPAY. Chưa có thanh toán chi phí khám, quyết toán |
-| `violation` | Vắng hẹn, vi phạm chuẩn bị, khóa đặt lịch online | Ghi vi phạm và khóa có code. [Quản lý vi phạm](docs/violation-management-api.md). Job quét vắng hẹn cuối ngày mới là khung |
-| `company` | Doanh nghiệp, hợp đồng, nhập danh sách khám, xếp lịch HR | [Company API](docs/company-api.md) |
-| `notification` | Email + in-app (không dùng Zalo/SMS), hộp thư của bệnh nhân | Chạy được. Mới gửi xác nhận lịch, lời mời từ danh sách chờ, thẻ sắp hết hạn, khóa đặt lịch |
-| `outbox` | Ghi message cùng transaction rồi gửi sang RabbitMQ, thử lại khi lỗi | Dùng cho thông báo xác nhận lịch |
-| `assistant` | Trợ lý AI hỏi đáp và gợi ý giờ trống | [`assistant.md`](docs/FE-guide/assistant.md). Chưa chạy với AI thật |
+| `examination` | Khám, chỉ định phát sinh, kết quả cận lâm sàng, phiếu kết quả, đơn thuốc, hẹn tái khám, đóng hồ sơ, phiếu kết quả PDF, bệnh nhân xem kết quả và đánh giá | [API khám bệnh](docs/examination-api.md). Đóng hồ sơ khi đủ kết quả, đã phát hành phiếu và thu đủ tiền, lịch hẹn chuyển `COMPLETED`. Chưa dùng trạng thái `AWAITING_RESULTS` |
+| `payment` | Tiền cọc qua VNPAY (trang thanh toán, IPN, hỏi lại kết quả, hoàn tiền), quyết toán, hoàn tiền thừa tại quầy, hóa đơn và hóa đơn điều chỉnh, tra cứu hóa đơn và giao dịch theo lịch hẹn | Chạy được. Chưa chạy thử với sandbox VNPAY. Chưa có API thu chi phí khám tại quầy |
+| `violation` | Vắng hẹn, vi phạm chuẩn bị, khóa đặt lịch online, báo cáo vi phạm | Ghi vi phạm và khóa có code. [Quản lý vi phạm](docs/violation-management-api.md). Job quét vắng hẹn cuối ngày mới là khung |
+| `company` | Doanh nghiệp, hợp đồng, nhập danh sách khám, xếp lịch HR, tiến độ khám theo hợp đồng | [Company API](docs/company-api.md) |
+| `notification` | Email + in-app (không dùng Zalo/SMS), hộp thư, bật/tắt thông báo theo kênh | Chạy được. Mới gửi xác nhận lịch, nhắc lịch (24 giờ và 2 giờ), bác sĩ nghỉ, lời mời từ danh sách chờ, thẻ sắp hết hạn, khóa đặt lịch |
+| `outbox` | Ghi message cùng transaction rồi gửi sang RabbitMQ, thử lại khi lỗi | Dùng cho thông báo xác nhận lịch, nhắc lịch và bác sĩ nghỉ |
+| `assistant` | Trợ lý AI hỏi đáp và gợi ý giờ trống | Có API chat, tắt khi `AI_PROVIDERS` để trống (nhận `groq`, `ollama`, `gemini`). Chưa chạy với AI thật |
+| `reporting` | Báo cáo thống kê cho quản trị, xuất Excel/PDF | [API báo cáo](docs/reporting-api.md) (REP-01–06) |
 | `metric` | Đếm job lỗi, backlog outbox và hoàn tiền cho Prometheus | Cấu hình ở [`monitoring/`](monitoring/) |
 | `shared` | Response wrapper, phân trang, exception/mã lỗi, audit base entity, kiểu dùng chung | **Đầy đủ, nền tảng** |
-
-Module `reporting`: [Sprint 5 — tiến độ doanh nghiệp, REP-01–06 và xuất Excel/PDF](docs/reporting-api.md).
 
 ## Luồng nghiệp vụ chính
 
@@ -355,10 +401,10 @@ Cấu hình đầy đủ: [`lefthook.yml`](lefthook.yml), script hỗ trợ ở
 
 ## Bảo mật
 
-- **Đăng nhập:** bật `JWT_ENABLED=true` ở dev và truyền `JWT_SECRET` ngẫu nhiên tối thiểu
+- **Đăng nhập:** profile `dev` bật JWT sẵn, cần truyền `JWT_SECRET` ngẫu nhiên tối thiểu
   32 byte vào môi trường chạy Java. Profile `prod` luôn bật JWT và dừng khởi động nếu thiếu
   secret hợp lệ. `POST /api/v1/auth/login` nhận `username` (hoặc email) và `password`, trả
-  `data.accessToken`, `data.tokenType=Bearer`, `data.expiresIn=1800`. Tài khoản hiện có phải
+  `data.accessToken`, `data.tokenType=Bearer`, `data.expiresIn=900` (15 phút). Tài khoản hiện có phải
   lưu mật khẩu BCrypt. Gửi `Authorization: Bearer <accessToken>` khi gọi API. Server kiểm tra
   chữ ký HS256, issuer, audience, hạn token và trạng thái/role hiện tại trong DB mỗi request.
   Có `POST /auth/register`, `/auth/refresh` (refresh token xoay vòng, lưu cookie httpOnly) và
@@ -375,7 +421,7 @@ Cấu hình đầy đủ: [`lefthook.yml`](lefthook.yml), script hỗ trợ ở
 - **Secret:** chỉ đọc từ biến môi trường (`.env`, bị `.gitignore` chặn — xem
   `.env.example` để biết danh sách biến cần có). KHÔNG hardcode secret trong code hay
   `application*.yml`.
-- **Actuator:** chỉ mở `health` và `info` (`management.endpoints.web.exposure.include` trong
+- **Actuator:** chạy ở cổng riêng `9091`, chỉ mở `health`, `info` và `prometheus` (`management.endpoints.web.exposure.include` trong
   `application.yml`) — không mở `env`, `beans`, `heapdump`... ra ngoài.
 - **CORS:** origin đọc từ biến môi trường `CORS_ALLOWED_ORIGINS`, KHÔNG BAO GIỜ dùng `"*"`
   (xem `com.se100.clinic.config.CorsConfig`).
@@ -397,6 +443,7 @@ type — không cần định nghĩa tay.
 
 | Triệu chứng | Nguyên nhân & cách xử lý |
 |---|---|
+| App dừng lúc khởi động, báo `JWT requires a secret of at least 32 bytes` | Chưa đặt `JWT_SECRET` trong shell/IDE. Xem bước 5 ở [Chạy local](#chạy-local-từng-bước) |
 | `docker compose up` báo `address already in use` / Postgres không lên (cổng 5432) | Máy đã có Postgres khác giữ cổng. Đổi cổng cho **cả Postgres lẫn app**: `DB_PORT=5433 docker compose up -d` rồi `DB_PORT=5433 ./gradlew bootRun`. Hoặc dùng `./gradlew bootTestRun` (Postgres Testcontainers, cổng ngẫu nhiên) |
 | Sửa `.env` mà app không đổi hành vi | `.env` chỉ `docker compose` đọc; app đọc **biến môi trường** của shell/IDE — xem bước 2 ở [Chạy local](#chạy-local-từng-bước) |
 | `Connection refused` tới `localhost:5432` lúc `bootRun` | Chưa `docker compose up -d`, hoặc Postgres đang dùng cổng khác (xem dòng đầu) |
@@ -432,19 +479,15 @@ Add branch protection rule cho `main`, bật:
 
 ## Quyết định còn mở
 
-Những vấn đề kiến trúc CHƯA chốt, cả nhóm cần bàn khi triển khai module liên quan:
+Các vấn đề kiến trúc nhóm đã bàn. Mục 2 là mục duy nhất CHƯA chốt:
 
 1. **Đồng thời khi đặt lịch:** đã chốt và chạy. Booking khóa ca bằng
    `ScheduleService.lockForBooking` rồi gọi `AppointmentReservationService.reserve/release/move`
    trong cùng transaction, unique index `appointment_slots(slot_id) WHERE released_at IS NULL` chặn
    trùng slot. Khi đổi ca/giờ, `move` tự khóa cả hai ca theo thứ tự ID, không khóa riêng một ca
-   trước khi gọi. Còn mở: tự chuyển lượt khám và lịch hẹn sang
-   `COMPLETED`, thanh toán chi phí khám và xuất hóa đơn. Xem
-   [mục chưa nối vào luồng](docs/sequence-diagrams.md#9-chưa-nối-vào-luồng).
+   trước khi gọi.
 2. **Mã hoá CCCD/hộ chiếu** (module `patient`): xem đề xuất sơ bộ ở mục
    [Bảo mật](#bảo-mật) — cần quyết định thuật toán, nơi lưu khoá, và có cần tra cứu theo
    CCCD hay không (ảnh hưởng cách thiết kế cột hash).
-3. **Versioning Gói khám** (module `catalog`): theo `docs/de-tai.md`, đổi giá/hạng mục tạo
-   "phiên bản gói khám mới, mã phiên bản khác biệt". Cần chốt: version mới là 1 row riêng có
-   `parent_package_code` trỏ về bản gốc, hay dùng bảng lịch sử (`package_history`) tách khỏi
-   bảng chính? Ảnh hưởng cách `booking` tham chiếu "gói khám tại thời điểm đặt lịch".
+3. **Versioning Gói khám** (module `catalog`): đã chốt và chạy. Mỗi phiên bản là một dòng trong
+   `package_versions` trỏ về `medical_packages`, hạng mục của phiên bản nằm ở `package_version_items`.
