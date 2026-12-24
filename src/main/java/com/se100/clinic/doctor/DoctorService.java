@@ -1,5 +1,6 @@
 package com.se100.clinic.doctor;
 
+import com.se100.clinic.auth.AuthDtos.AccountSummary;
 import com.se100.clinic.auth.AuthenticatedUserService;
 import com.se100.clinic.auth.enums.UserRole;
 import com.se100.clinic.doctor.DoctorDtos.CreateDoctorRequest;
@@ -103,6 +104,13 @@ public class DoctorService {
     return doctorRepository
         .findAll(matching(keyword, specialtyId, status), pageable)
         .map(DoctorResponse::from);
+  }
+
+  /** Active DOCTOR accounts that have no doctor profile yet, for the "create doctor" form. */
+  @Transactional(readOnly = true)
+  public Page<AccountSummary> availableAccounts(String keyword, Pageable pageable) {
+    return users.activeAccounts(
+        UserRole.DOCTOR, keyword, doctorRepository.findLinkedUserIds(), pageable);
   }
 
   @Transactional(readOnly = true)

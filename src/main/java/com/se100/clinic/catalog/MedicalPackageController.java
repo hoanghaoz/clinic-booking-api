@@ -65,7 +65,8 @@ class MedicalPackageController {
   @Operation(
       summary = "Cập nhật gói khám",
       description =
-          "Không sửa phiên bản cũ: tạo phiên bản mới, trường bỏ trống giữ nguyên giá trị hiện tại.")
+          "Không sửa phiên bản cũ: tạo phiên bản mới, trường bỏ trống giữ nguyên giá trị hiện tại;"
+              + " muốn xóa mô tả, hướng dẫn hoặc giới hạn tuổi thì ghi tên trường vào `clear`.")
   @ApiResponse(
       responseCode = "404",
       description = "MEDICAL_PACKAGE_NOT_FOUND",

@@ -142,6 +142,36 @@ class MedicalPackageControllerIntegrationTest extends AbstractAdminIntegrationTe
   }
 
   @Test
+  void update_shouldClearOnlyTheFieldsNamedInClear() {
+    var created = newPackage(newItem());
+    String url = BASE + "/" + created.publicId();
+    var limited =
+        put(
+            url,
+            Map.of("minAge", 18, "maxAge", 50, "instruction", "Nhịn ăn", "description", "Mô tả"));
+    assertThat(limited.getStatusCode()).isEqualTo(HttpStatus.OK);
+
+    var cleared = put(url, Map.of("clear", List.of("MAX_AGE", "INSTRUCTION"), "minAge", 60));
+    assertThat(cleared.getStatusCode()).isEqualTo(HttpStatus.OK);
+    var detail = medicalPackageService.getMedicalPackage(created.publicId());
+    assertThat(detail.minAge()).isEqualTo(60);
+    assertThat(detail.maxAge()).isNull();
+    assertThat(detail.instruction()).isNull();
+    assertThat(detail.description()).isEqualTo("Mô tả");
+
+    // A value and "clear" for the same field contradict each other.
+    var both = put(url, Map.of("clear", List.of("MIN_AGE"), "minAge", 5));
+    assertThat(both.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+    assertThat(both.getBody()).containsEntry("code", "VALIDATION_ERROR");
+    assertThat(put(url, Map.of("clear", List.of("PRICE"))).getStatusCode())
+        .isEqualTo(HttpStatus.BAD_REQUEST);
+  }
+
+  private ResponseEntity<Map<String, Object>> put(String url, Map<String, Object> body) {
+    return restTemplate.exchange(url, HttpMethod.PUT, new HttpEntity<>(body), ERROR);
+  }
+
+  @Test
   void listVersions_shouldReturnNewestFirst_withMeta() {
     MedicalPackageResponseDto created = newPackage(newItem());
     changePrice(created.publicId(), "2000000", "2026-02-01T00:00:00Z");

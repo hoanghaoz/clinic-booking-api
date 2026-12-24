@@ -1,6 +1,7 @@
 package com.se100.clinic.company;
 
 import com.se100.clinic.appointment.AppointmentBookingService;
+import com.se100.clinic.appointment.BookingDtos.CorporateAppointment;
 import com.se100.clinic.appointment.BookingDtos.Ticket;
 import com.se100.clinic.auth.AuthenticatedUserService;
 import com.se100.clinic.auth.enums.UserRole;
@@ -101,17 +102,11 @@ public class CompanyService {
                 predicates.add(cb.equal(root.get("status"), status));
               }
               if (keyword != null && !keyword.isBlank()) {
-                String escaped =
-                    keyword
-                        .trim()
-                        .toLowerCase(Locale.ROOT)
-                        .replace("\\", "\\\\")
-                        .replace("%", "\\%")
-                        .replace("_", "\\_");
+                String pattern = containing(keyword);
                 predicates.add(
                     cb.or(
-                        cb.like(cb.lower(root.get("name")), "%" + escaped + "%", '\\'),
-                        cb.like(cb.lower(root.get("code")), "%" + escaped + "%", '\\')));
+                        cb.like(cb.lower(root.get("name")), pattern, '\\'),
+                        cb.like(cb.lower(root.get("code")), pattern, '\\')));
               }
               return cb.and(predicates.toArray(jakarta.persistence.criteria.Predicate[]::new));
             },
@@ -207,6 +202,11 @@ public class CompanyService {
       UUID companyId, UUID contractId, @NotNull @Valid ContractRequest request, Actor actor) {
     requireAdmin(actor);
     CorporateContract contract = contractEntity(companyId, contractId, actor, true);
+    if (request.version() != null && !request.version().equals(contract.getVersion())) {
+      throw new ConflictException(
+          CompanyErrorCode.CORPORATE_CONTRACT_CHANGED,
+          "Hợp đồng vừa được sửa ở nơi khác, tải lại rồi sửa tiếp");
+    }
     // Contract terms are immutable after the first enrollment. Closing the contract is allowed.
     if (!members.findByContractPackageContract(contract).isEmpty()
         && (!contract.getStartsOn().equals(request.startsOn())
@@ -308,10 +308,24 @@ public class CompanyService {
   }
 
   public Page<MemberResponse> members(
-      UUID companyId, UUID contractId, Long packageId, Actor actor, Pageable page) {
-    return members
-        .findByContractPackage(item(companyId, contractId, packageId, actor, false), page)
-        .map(this::memberResponse);
+      UUID companyId,
+      UUID contractId,
+      Long packageId,
+      String keyword,
+      ContractMemberStatus status,
+      Boolean scheduled,
+      Actor actor,
+      Pageable page) {
+    ContractPackage item = item(companyId, contractId, packageId, actor, false);
+    Page<ContractMember> found =
+        members.search(
+            item,
+            containing(keyword),
+            status == null ? List.of(ContractMemberStatus.values()) : List.of(status),
+            scheduled,
+            page);
+    var appointments = booking.corporateAppointments(found.map(ContractMember::getId).getContent());
+    return found.map(member -> memberResponse(member, appointments.get(member.getId())));
   }
 
   @Transactional
@@ -513,6 +527,11 @@ public class CompanyService {
   }
 
   private MemberResponse memberResponse(ContractMember member) {
+    return memberResponse(
+        member, booking.corporateAppointments(List.of(member.getId())).get(member.getId()));
+  }
+
+  private MemberResponse memberResponse(ContractMember member, CorporateAppointment appointment) {
     var patient = patients.corporatePatient(member.getPatientId());
     return new MemberResponse(
         member.getId(),
@@ -520,7 +539,8 @@ public class CompanyService {
         patient.publicId(),
         patient.fullName(),
         patient.patientClass(),
-        member.getStatus());
+        member.getStatus(),
+        appointment);
   }
 
   private PackageResponse packageResponse(ContractPackage item) {
@@ -590,6 +610,21 @@ public class CompanyService {
         + p.identityIssuer().trim()
         + "|"
         + p.identityNumber().replaceAll("\\s+", "").toUpperCase(Locale.ROOT);
+  }
+
+  /** LIKE pattern for "contains", with the user's own wildcards escaped by a backslash. */
+  private static String containing(String keyword) {
+    if (keyword == null || keyword.isBlank()) {
+      return "%";
+    }
+    String escaped =
+        keyword
+            .trim()
+            .toLowerCase(Locale.ROOT)
+            .replace("\\", "\\\\")
+            .replace("%", "\\%")
+            .replace("_", "\\_");
+    return "%" + escaped + "%";
   }
 
   private static String clean(String text) {

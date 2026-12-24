@@ -48,6 +48,10 @@ public final class BookingDtos {
           Instant holdExpiresAt,
       String preparationInstruction) {}
 
+  /** What a company may see of an employee's appointment: no patient or medical data. */
+  public record CorporateAppointment(
+      UUID publicId, String code, AppointmentStatus status, Instant startAt) {}
+
   public record ReceptionReference(
       UUID appointmentPublicId,
       String code,

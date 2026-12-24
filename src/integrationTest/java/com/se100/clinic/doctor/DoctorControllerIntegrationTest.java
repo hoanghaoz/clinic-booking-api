@@ -84,6 +84,53 @@ class DoctorControllerIntegrationTest extends AbstractAdminIntegrationTest {
   }
 
   @Test
+  @SuppressWarnings("unchecked")
+  void availableAccounts_shouldListOnlyActiveUnlinkedDoctorAccounts() {
+    String tag = "acc" + UUID.randomUUID().toString().substring(0, 8);
+    long free = account(tag + "_free", "DOCTOR", "ACTIVE");
+    long linked = account(tag + "_linked", "DOCTOR", "ACTIVE");
+    account(tag + "_patient", "PATIENT", "ACTIVE");
+    account(tag + "_off", "DOCTOR", "DISABLED");
+    create(
+        new CreateDoctorRequest(
+            linked, newTag(), "Bác sĩ đã gán", "BS", List.of(newSpecialty(newTag()))));
+
+    var response =
+        send(HttpMethod.GET, BASE + "/available-accounts?keyword=" + tag.toUpperCase(), null);
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+    var rows = (List<Map<String, Object>>) response.getBody().get("data");
+    assertThat(rows).hasSize(1);
+    assertThat(((Number) rows.getFirst().get("userId")).longValue()).isEqualTo(free);
+    assertThat(rows.getFirst())
+        .containsEntry("username", tag + "_free")
+        .containsEntry("email", tag + "_free@test.local")
+        .hasSize(3);
+    assertThat((Map<String, Object>) response.getBody().get("meta"))
+        .containsEntry("totalElements", 1);
+
+    // The doctor list is public, this one must not be.
+    var headers = new org.springframework.http.HttpHeaders();
+    headers.set("Authorization", "");
+    var guest =
+        restTemplate.exchange(
+            BASE + "/available-accounts", HttpMethod.GET, new HttpEntity<>(headers), ERROR);
+    assertThat(guest.getStatusCode().value()).isIn(401, 403);
+  }
+
+  private long account(String name, String role, String status) {
+    return jdbc.queryForObject(
+        """
+        insert into users (public_id, username, email, password_hashed, role, status)
+        values (gen_random_uuid(), ?, ?, 'x', ?, ?) returning id
+        """,
+        Long.class,
+        name,
+        name + "@test.local",
+        role,
+        status);
+  }
+
+  @Test
   void createThenGet_shouldRoundTrip_withSpecialtiesSortedByName() {
     String tag = newTag();
     long userId = newDoctorAccount();

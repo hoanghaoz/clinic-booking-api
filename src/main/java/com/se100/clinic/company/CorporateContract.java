@@ -14,6 +14,7 @@ import jakarta.persistence.Index;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 import java.time.LocalDate;
 import java.util.UUID;
 import lombok.AccessLevel;
@@ -69,4 +70,10 @@ class CorporateContract extends BaseAuditEntity {
 
   @Column(name = "created_by_user_id", nullable = false)
   private Long createdByUserId;
+
+  /** Grows with every edit, so a form opened before someone else's edit cannot overwrite it. */
+  @Version
+  @Column(name = "version", nullable = false)
+  @ColumnDefault("0")
+  private Long version;
 }

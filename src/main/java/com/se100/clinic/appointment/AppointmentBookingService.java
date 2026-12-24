@@ -1,6 +1,7 @@
 package com.se100.clinic.appointment;
 
 import com.se100.clinic.appointment.BookingDtos.Availability;
+import com.se100.clinic.appointment.BookingDtos.CorporateAppointment;
 import com.se100.clinic.appointment.BookingDtos.CreateRequest;
 import com.se100.clinic.appointment.BookingDtos.ReceptionReference;
 import com.se100.clinic.appointment.BookingDtos.Ticket;
@@ -40,8 +41,11 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -285,6 +289,21 @@ public class AppointmentBookingService {
   @Transactional(readOnly = true)
   public boolean hasCorporateAppointment(Long memberId) {
     return !appointments.findCorporateBooking(memberId).isEmpty();
+  }
+
+  /** The appointment that takes each contract member's place, by member id; none = no entry. */
+  @Transactional(readOnly = true)
+  public Map<Long, CorporateAppointment> corporateAppointments(Collection<Long> memberIds) {
+    Map<Long, CorporateAppointment> result = new HashMap<>();
+    if (memberIds.isEmpty()) {
+      return result;
+    }
+    for (Appointment a : appointments.findCorporateBookings(memberIds)) {
+      result.putIfAbsent(
+          a.getContractMemberId(),
+          new CorporateAppointment(a.getPublicId(), a.getCode(), a.getStatus(), a.getStartAt()));
+    }
+    return result;
   }
 
   private Ticket book(

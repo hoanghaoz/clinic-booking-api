@@ -3,10 +3,16 @@ package com.se100.clinic.auth;
 import com.se100.clinic.auth.enums.UserRole;
 import com.se100.clinic.auth.enums.UserStatus;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.Query;
+import java.util.Collection;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -58,5 +64,55 @@ public class AuthenticatedUserService {
         .setParameter("id", userId)
         .getResultStream()
         .findFirst();
+  }
+
+  /**
+   * One page of active accounts with this role, by username.
+   *
+   * @param keyword case-insensitive "contains" match on username or email; blank = all
+   * @param excludedIds accounts to leave out, e.g. those already linked to a profile
+   */
+  @Transactional(readOnly = true)
+  public Page<AuthDtos.AccountSummary> activeAccounts(
+      UserRole role, String keyword, Collection<Long> excludedIds, Pageable pageable) {
+    String where =
+        " from User u where u.role = :role and u.status = :status"
+            + " and (lower(u.username) like :keyword escape '\\'"
+            + " or lower(u.email) like :keyword escape '\\')"
+            + (excludedIds.isEmpty() ? "" : " and u.id not in :excluded");
+    var accounts =
+        entityManager.createQuery("select u" + where + " order by u.username, u.id", User.class);
+    var total = entityManager.createQuery("select count(u)" + where, Long.class);
+    for (Query query : List.of(accounts, total)) {
+      query
+          .setParameter("role", role)
+          .setParameter("status", UserStatus.ACTIVE)
+          .setParameter("keyword", containing(keyword));
+      if (!excludedIds.isEmpty()) {
+        query.setParameter("excluded", excludedIds);
+      }
+    }
+    var rows =
+        accounts
+            .setFirstResult((int) pageable.getOffset())
+            .setMaxResults(pageable.getPageSize())
+            .getResultStream()
+            .map(u -> new AuthDtos.AccountSummary(u.getId(), u.getUsername(), u.getEmail()))
+            .toList();
+    return new PageImpl<>(rows, pageable, total.getSingleResult());
+  }
+
+  private static String containing(String keyword) {
+    if (keyword == null || keyword.isBlank()) {
+      return "%";
+    }
+    String escaped =
+        keyword
+            .trim()
+            .toLowerCase(Locale.ROOT)
+            .replace("\\", "\\\\")
+            .replace("%", "\\%")
+            .replace("_", "\\_");
+    return "%" + escaped + "%";
   }
 }

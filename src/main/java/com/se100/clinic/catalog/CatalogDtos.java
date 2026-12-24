@@ -1,5 +1,6 @@
 package com.se100.clinic.catalog;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.se100.clinic.catalog.enums.MedicalItemType;
 import com.se100.clinic.catalog.enums.PackageClass;
@@ -12,6 +13,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 public final class CatalogDtos {
@@ -93,7 +95,18 @@ public final class CatalogDtos {
               specialtyIds)
       implements PackageVersionFields {}
 
-  /** Same limits as create; every field is optional and a missing one keeps the current value. */
+  /** Optional fields of a package that an update may empty; a missing value alone keeps them. */
+  public enum ClearableField {
+    DESCRIPTION,
+    MIN_AGE,
+    MAX_AGE,
+    INSTRUCTION
+  }
+
+  /**
+   * Same limits as create; every field is optional and a missing one keeps the current value.
+   * {@code clear} names the fields to empty.
+   */
   public record MedicalPackageUpdateDto(
       @Size(max = 200, message = "Tên gói khám tối đa 200 ký tự") String name,
       String description,
@@ -112,8 +125,57 @@ public final class CatalogDtos {
       PackageClass packageClass,
       @Positive(message = "Thời lượng tư vấn phải là số dương") Integer consultationMinutes,
       @Valid MedicalPackageItemAddListDto medicalItems,
-      Instant effectiveFrom)
-      implements PackageVersionFields {}
+      Instant effectiveFrom,
+      @Schema(
+              description =
+                  "Các trường cần bỏ trống, vd. MAX_AGE để bỏ giới hạn tuổi tối đa. Không gửi kèm"
+                      + " giá trị của chính trường đó")
+          Set<@NotNull(message = "Trường cần bỏ trống không được null") ClearableField> clear)
+      implements PackageVersionFields {
+
+    public MedicalPackageUpdateDto(
+        String name,
+        String description,
+        TargetGender gender,
+        Integer minAge,
+        Integer maxAge,
+        String instruction,
+        PackageStatus status,
+        BigDecimal price,
+        PackageClass packageClass,
+        Integer consultationMinutes,
+        MedicalPackageItemAddListDto medicalItems,
+        Instant effectiveFrom) {
+      this(
+          name,
+          description,
+          gender,
+          minAge,
+          maxAge,
+          instruction,
+          status,
+          price,
+          packageClass,
+          consultationMinutes,
+          medicalItems,
+          effectiveFrom,
+          null);
+    }
+
+    boolean clears(ClearableField field) {
+      return clear != null && clear.contains(field);
+    }
+
+    @JsonIgnore
+    @Schema(hidden = true)
+    @AssertTrue(message = "Không gửi giá trị cho trường đang cần bỏ trống")
+    public boolean isClearConsistent() {
+      return !(clears(ClearableField.DESCRIPTION) && description != null)
+          && !(clears(ClearableField.MIN_AGE) && minAge != null)
+          && !(clears(ClearableField.MAX_AGE) && maxAge != null)
+          && !(clears(ClearableField.INSTRUCTION) && instruction != null);
+    }
+  }
 
   public record MedicalPackageSearchRequestDto(
       @Size(max = 200, message = "keyword không được vượt quá 200 ký tự") String keyword,
