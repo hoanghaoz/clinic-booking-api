@@ -22,7 +22,8 @@ interface ContractMemberRepository extends JpaRepository<ContractMember, Long> {
       ContractPackage contractPackage, ContractMemberStatus status);
 
   /**
-   * Reads patients and appointments by id only, so filtering and paging stay in one query.
+   * Reads the patient and appointment tables directly (as {@code CompanyProgressRepository} does):
+   * filtering and paging must happen in one query.
    *
    * @param keyword lower-case LIKE pattern, {@code %} for all
    * @param statuses never empty
@@ -34,8 +35,9 @@ interface ContractMemberRepository extends JpaRepository<ContractMember, Long> {
       where m.contractPackage = :contractPackage
         and m.status in :statuses
         and (lower(m.employeeCode) like :keyword escape '\\'
-          or m.patientId in (
-            select p.id from Patient p where lower(p.fullName) like :keyword escape '\\'))
+          or exists (
+            select p.id from Patient p
+            where p.id = m.patientId and lower(p.fullName) like :keyword escape '\\'))
         and (:scheduled is null
           or (:scheduled = true and exists (
             select a.id from Appointment a

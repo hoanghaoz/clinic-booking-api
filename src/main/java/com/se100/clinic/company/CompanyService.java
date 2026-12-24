@@ -347,7 +347,7 @@ public class CompanyService {
       }
     }
     int created = 0, unchanged = 0;
-    List<MemberResponse> result = new ArrayList<>();
+    List<ContractMember> result = new ArrayList<>();
     // All requests acquire shared patient locks in the same order across contracts.
     List<EmployeeRow> ordered =
         request.employees().stream()
@@ -388,7 +388,7 @@ public class CompanyService {
       }
       if (byPatient != null && byPatient.getStatus() == ContractMemberStatus.ENROLLED) {
         unchanged++;
-        result.add(memberResponse(byPatient));
+        result.add(byPatient);
         continue;
       }
       long count = members.countByContractPackageAndStatus(item, ContractMemberStatus.ENROLLED);
@@ -404,10 +404,17 @@ public class CompanyService {
       member.setStatus(ContractMemberStatus.ENROLLED);
       members.saveAndFlush(member);
       policy.refreshPatientClass(patient.id());
-      result.add(memberResponse(member));
+      result.add(member);
       created++;
     }
-    return new ImportResponse(created, unchanged, result);
+    var appointments =
+        booking.corporateAppointments(result.stream().map(ContractMember::getId).toList());
+    return new ImportResponse(
+        created,
+        unchanged,
+        result.stream()
+            .map(member -> memberResponse(member, appointments.get(member.getId())))
+            .toList());
   }
 
   @Transactional
