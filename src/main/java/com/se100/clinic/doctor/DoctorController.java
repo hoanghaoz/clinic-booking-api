@@ -1,5 +1,6 @@
 package com.se100.clinic.doctor;
 
+import com.se100.clinic.auth.AuthDtos.AccountSummary;
 import com.se100.clinic.doctor.DoctorDtos.CreateDoctorRequest;
 import com.se100.clinic.doctor.DoctorDtos.DoctorResponse;
 import com.se100.clinic.doctor.DoctorDtos.UpdateDoctorRequest;
@@ -18,7 +19,9 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import java.net.URI;
 import java.util.List;
+import java.util.Set;
 import org.springdoc.core.annotations.ParameterObject;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -97,6 +100,22 @@ class DoctorController {
       @ParameterObject PageParams pageParams) {
     var pageable = pageParams.toPageable(DoctorService.SORTABLE_FIELDS, DoctorService.DEFAULT_SORT);
     return ApiResult.of(doctorService.list(keyword, specialtyId, status, pageable));
+  }
+
+  @GetMapping("/available-accounts")
+  @AdminOnly
+  @Operation(
+      summary = "Tài khoản bác sĩ chưa gắn hồ sơ (phân trang)",
+      description =
+          "Tài khoản vai trò DOCTOR đang hoạt động và chưa thuộc bác sĩ nào, để chọn `userId` khi"
+              + " tạo bác sĩ. Luôn sắp theo username.")
+  ApiResult<List<AccountSummary>> availableAccounts(
+      @Parameter(description = "Tìm theo username hoặc email (chứa, không phân biệt hoa thường)")
+          @RequestParam(required = false)
+          String keyword,
+      @ParameterObject PageParams pageParams) {
+    var pageable = pageParams.toPageable(Set.of(), Sort.unsorted());
+    return ApiResult.of(doctorService.availableAccounts(keyword, pageable));
   }
 
   @GetMapping("/{id}")

@@ -498,6 +498,9 @@ class CompanyIntegrationTest extends AbstractIntegrationTest {
                     f.company.publicId(),
                     other.contract.publicId(),
                     other.item.id(),
+                    null,
+                    null,
+                    null,
                     f.hr,
                     org.springframework.data.domain.PageRequest.of(0, 20)))
         .isInstanceOf(BusinessException.class);
@@ -545,6 +548,100 @@ class CompanyIntegrationTest extends AbstractIntegrationTest {
     assertThat(patientClass(personal.patientPublicId())).isEqualTo("PERSONAL");
   }
 
+  @Test
+  void members_shouldSearchByNameOrCode_andFilterByWhetherTheyAreScheduled() {
+    var f = fixture(5);
+    var imported = enroll(f, List.of(employee("AB_1"), employee("ABX2"), employee("CD3")));
+    var booked =
+        imported.members().stream().filter(m -> m.employeeCode().equals("CD3")).findFirst().get();
+    var schedule = morning(f, LocalDate.now(zone()).plusDays(2), 12, 8);
+    var ticket =
+        companies.schedule(
+            f.company.publicId(),
+            f.contract.publicId(),
+            f.item.id(),
+            booked.id(),
+            request(schedule, schedule.startAt()),
+            f.hr);
+
+    assertThat(memberCodes(f, "?keyword=ab")).containsExactlyInAnyOrder("AB_1", "ABX2");
+    // The underscore is a plain character, not a wildcard.
+    assertThat(memberCodes(f, "?keyword=b_")).containsExactly("AB_1");
+    // Names are "Employee <code>".
+    assertThat(memberCodes(f, "?keyword=EMPLOYEE CD")).containsExactly("CD3");
+    assertThat(memberCodes(f, "?scheduled=true")).containsExactly("CD3");
+    assertThat(memberCodes(f, "?scheduled=false")).containsExactlyInAnyOrder("AB_1", "ABX2");
+    assertThat(memberCodes(f, "?status=CANCELLED")).isEmpty();
+    assertThat(memberCodes(f, "?size=2&sort=employeeCode")).hasSize(2);
+
+    Map<?, ?> row = members(f, "?scheduled=true").getFirst();
+    Map<?, ?> appointment = (Map<?, ?>) row.get("appointment");
+    assertThat(appointment.get("code")).isEqualTo(ticket.code());
+    assertThat(appointment.get("status")).isEqualTo("CONFIRMED");
+    assertThat(Instant.parse((String) appointment.get("startAt"))).isEqualTo(schedule.startAt());
+    assertThat(members(f, "?scheduled=false").getFirst().get("appointment")).isNull();
+
+    // A cancelled appointment can be booked again, so it no longer counts.
+    jdbc.update("update appointments set status='CANCELLED' where code=?", ticket.code());
+    assertThat(memberCodes(f, "?scheduled=true")).isEmpty();
+  }
+
+  @Test
+  void updateContract_shouldRefuseAStaleVersion_butStillAcceptClientsThatSendNone() {
+    var f = fixture(1);
+    String path =
+        "/api/v1/companies/" + f.company.publicId() + "/contracts/" + f.contract.publicId();
+    String token = token(f.admin.userId());
+    Map<String, Object> opened = contract(path, token);
+    assertThat(opened.get("version")).isNotNull();
+
+    Map<String, Object> mine = new HashMap<>(opened);
+    mine.put("note", "first");
+    var saved = http(HttpMethod.PUT, path, token, mine);
+    assertThat(saved.getStatusCode().value()).isEqualTo(200);
+    assertThat(((Map<?, ?>) saved.getBody().get("data")).get("version"))
+        .isNotEqualTo(opened.get("version"));
+
+    Map<String, Object> stale = new HashMap<>(opened);
+    stale.put("paymentTerms", "second");
+    var refused = http(HttpMethod.PUT, path, token, stale);
+    assertThat(refused.getStatusCode().value()).isEqualTo(409);
+    assertThat(refused.getBody().get("code")).isEqualTo("CORPORATE_CONTRACT_CHANGED");
+    assertThat(contract(path, token)).containsEntry("note", "first");
+    assertThat(contract(path, token).get("paymentTerms")).isNull();
+
+    stale.remove("version");
+    assertThat(http(HttpMethod.PUT, path, token, stale).getStatusCode().value()).isEqualTo(200);
+  }
+
+  @SuppressWarnings("unchecked")
+  private Map<String, Object> contract(String path, String token) {
+    return (Map<String, Object>) http(HttpMethod.GET, path, token, null).getBody().get("data");
+  }
+
+  @SuppressWarnings("unchecked")
+  private List<Map<String, Object>> members(Fixture f, String query) {
+    var response =
+        http(
+            HttpMethod.GET,
+            "/api/v1/companies/"
+                + f.company.publicId()
+                + "/contracts/"
+                + f.contract.publicId()
+                + "/packages/"
+                + f.item.id()
+                + "/members"
+                + query,
+            token(f.hr.userId()),
+            null);
+    assertThat(response.getStatusCode().value()).isEqualTo(200);
+    return (List<Map<String, Object>>) response.getBody().get("data");
+  }
+
+  private List<Object> memberCodes(Fixture f, String query) {
+    return members(f, query).stream().map(member -> member.get("employeeCode")).toList();
+  }
+
   private Fixture fixture(int capacity) {
     var data = ScheduleTestData.create(jdbc);
     Actor admin = new Actor(user("ADMIN"), UserRole.ADMIN);
@@ -575,7 +672,8 @@ class CompanyIntegrationTest extends AbstractIntegrationTest {
                 150,
                 null,
                 null,
-                CorporateContractStatus.ACTIVE),
+                CorporateContractStatus.ACTIVE,
+                null),
             admin);
     UUID product = UUID.randomUUID();
     Long productId =

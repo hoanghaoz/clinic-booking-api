@@ -3,6 +3,7 @@ package com.se100.clinic.appointment;
 import jakarta.persistence.LockModeType;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -15,6 +16,11 @@ interface AppointmentRepository extends JpaRepository<Appointment, Long> {
       "select a from Appointment a where a.contractMemberId = :memberId "
           + "and a.status not in ('CANCELLED', 'EXPIRED') order by a.id")
   List<Appointment> findCorporateBooking(Long memberId);
+
+  @Query(
+      "select a from Appointment a where a.contractMemberId in :memberIds "
+          + "and a.status not in ('CANCELLED', 'EXPIRED') order by a.id")
+  List<Appointment> findCorporateBookings(Collection<Long> memberIds);
 
   String ACTIVE_FOR_BOOKING =
       """

@@ -81,7 +81,7 @@ Prefix `C = /api/v1/companies/{companyId}`; `K = C/contracts/{contractId}`;
 | GET/POST | `K/packages` | Xem; ADMIN thêm gói |
 | GET/PUT | `P` | Xem; ADMIN sửa gói khi hợp đồng nháp |
 | GET | `/api/v1/companies/employee-import-template` | Tải header CSV |
-| GET/POST | `P/members` | Xem / nhập JSON |
+| GET/POST | `P/members` | Xem (lọc `keyword` theo tên hoặc mã, `status`, `scheduled`) / nhập JSON |
 | POST | `P/members/import` | multipart/form-data, part `file` |
 | DELETE | `P/members/{memberId}` | Hủy ghi danh; 204 |
 | GET | `P/members/{memberId}/quote` | Giá, tạm ứng, ưu tiên, thời hạn, phiên bản và thời lượng |
@@ -90,7 +90,7 @@ Prefix `C = /api/v1/companies/{companyId}`; `K = C/contracts/{contractId}`;
 
 Danh sách dùng `page` từ 1, `size` 1–100 và `sort`. Doanh nghiệp hỗ trợ `keyword`, `status`,
 sort code/name/createdAt; hợp đồng code/startsOn/endsOn/createdAt; gói id/createdAt;
-nhân viên employeeCode/createdAt; lịch khả dụng workDate/startAt/createdAt.
+nhân viên employeeCode/createdAt (`scheduled=true` là đã có lịch chưa hủy/hết hạn); lịch khả dụng workDate/startAt/createdAt.
 
 Tạo doanh nghiệp, hợp đồng, gói trả 201 + Location. Các bản ghi y tế/hợp đồng được giữ lịch sử,
 không xóa vật lý. HR chỉ thấy hồ sơ tối thiểu trong danh sách nhân viên, không được mở tiền sử/kết quả khám.
@@ -106,6 +106,13 @@ Tạo hợp đồng:
 ```json
 {"code":"HD-2026-01","startsOn":"2026-12-01","endsOn":"2027-02-28","bookingPriority":150,"paymentTerms":"Theo hợp đồng","note":null,"status":"ACTIVE"}
 ```
+
+Sửa hợp đồng dùng cùng payload và thay toàn bộ hợp đồng, nên gửi kèm `version` của lần đọc gần nhất.
+Hợp đồng đã được người khác sửa thì trả 409 `CORPORATE_CONTRACT_CHANGED`, không ghi gì. Không gửi
+`version` thì không kiểm tra.
+
+Mỗi nhân viên trong `P/members` có `appointment` (`publicId`, `code`, `status`, `startAt`) là lịch
+khám của đúng suất ghi danh đó; `null` khi chưa xếp hoặc lịch đã hủy/hết hạn.
 
 Thêm gói (packagePublicId lấy từ catalogue):
 ```json
@@ -141,6 +148,7 @@ thất bại có ticket null. HTTP 200 cho batch hợp lệ có kết quả từ
 | COMPANY_DUPLICATE / CORPORATE_CONTRACT_DUPLICATE / CONTRACT_PACKAGE_DUPLICATE | 409 | Trùng mã/số thuế/gói |
 | CORPORATE_CONTRACT_INACTIVE | 409 | Doanh nghiệp, hợp đồng hoặc ghi danh chưa/không còn hiệu lực |
 | CORPORATE_CONTRACT_LOCKED | 409 | Không sửa điều khoản đã chốt |
+| CORPORATE_CONTRACT_CHANGED | 409 | Hợp đồng đã được sửa sau lần đọc có `version` gửi lên |
 | CORPORATE_DATE_OUTSIDE_CONTRACT | 409 | Ngày khám ngoài hợp đồng |
 | CONTRACT_CAPACITY_EXCEEDED | 409 | Vượt hạn mức |
 | CONTRACT_MEMBER_CONFLICT | 409 | Mã nhân viên và hồ sơ không khớp |

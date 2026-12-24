@@ -1,11 +1,13 @@
 package com.se100.clinic.company;
 
+import com.se100.clinic.appointment.BookingDtos.CorporateAppointment;
 import com.se100.clinic.auth.enums.UserRole;
 import com.se100.clinic.company.enums.CompanyStatus;
 import com.se100.clinic.company.enums.ContractMemberStatus;
 import com.se100.clinic.company.enums.CorporateContractStatus;
 import com.se100.clinic.patient.PatientDtos.PatientCreateRequest;
 import com.se100.clinic.patient.enums.PatientClass;
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
@@ -75,7 +77,12 @@ public final class CompanyDtos {
       @Min(0) @Max(1000) int bookingPriority,
       @Size(max = 4000) String paymentTerms,
       @Size(max = 4000) String note,
-      @NotNull CorporateContractStatus status) {}
+      @NotNull CorporateContractStatus status,
+      @Schema(
+              description =
+                  "`version` của lần đọc gần nhất; khác bản hiện tại thì trả 409"
+                      + " CORPORATE_CONTRACT_CHANGED. Bỏ trống = không kiểm tra. Khi tạo mới thì bỏ qua")
+          Long version) {}
 
   public record ContractResponse(
       UUID publicId,
@@ -86,7 +93,8 @@ public final class CompanyDtos {
       int bookingPriority,
       String paymentTerms,
       String note,
-      CorporateContractStatus status) {
+      CorporateContractStatus status,
+      Long version) {
     static ContractResponse from(CorporateContract c) {
       return new ContractResponse(
           c.getPublicId(),
@@ -97,7 +105,8 @@ public final class CompanyDtos {
           c.getBookingPriority(),
           c.getPaymentTerms(),
           c.getNote(),
-          c.getStatus());
+          c.getStatus(),
+          c.getVersion());
     }
   }
 
@@ -132,7 +141,11 @@ public final class CompanyDtos {
       UUID patientPublicId,
       String fullName,
       PatientClass patientClass,
-      ContractMemberStatus status) {}
+      ContractMemberStatus status,
+      @Schema(
+              description =
+                  "Lịch khám của suất ghi danh này; null khi chưa xếp hoặc lịch đã hủy/hết hạn")
+          CorporateAppointment appointment) {}
 
   public record ScheduleRequest(
       @NotNull UUID schedulePublicId,

@@ -16,11 +16,13 @@ import com.se100.clinic.company.CompanyDtos.RepresentativeRequest;
 import com.se100.clinic.company.CompanyDtos.RepresentativeResponse;
 import com.se100.clinic.company.CompanyDtos.ScheduleResult;
 import com.se100.clinic.company.enums.CompanyStatus;
+import com.se100.clinic.company.enums.ContractMemberStatus;
 import com.se100.clinic.shared.PageParams;
 import com.se100.clinic.shared.api.ApiResult;
 import com.se100.clinic.shared.error.BusinessException;
 import com.se100.clinic.shared.error.CommonErrorCode;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletResponse;
@@ -254,6 +256,16 @@ class CompanyController {
       @PathVariable UUID companyId,
       @PathVariable UUID contractId,
       @PathVariable Long packageId,
+      @Parameter(
+              description = "Tìm theo họ tên hoặc mã nhân viên (chứa, không phân biệt hoa thường)")
+          @RequestParam(required = false)
+          String keyword,
+      @Parameter(description = "Trạng thái ghi danh; bỏ trống = tất cả")
+          @RequestParam(required = false)
+          ContractMemberStatus status,
+      @Parameter(description = "true = đã có lịch khám, false = chưa có; bỏ trống = tất cả")
+          @RequestParam(required = false)
+          Boolean scheduled,
       @ParameterObject PageParams page,
       Authentication auth) {
     return ApiResult.of(
@@ -261,6 +273,9 @@ class CompanyController {
             companyId,
             contractId,
             packageId,
+            keyword,
+            status,
+            scheduled,
             actor(auth),
             page.toPageable(CompanyService.MEMBER_SORT, Sort.by("employeeCode"))));
   }

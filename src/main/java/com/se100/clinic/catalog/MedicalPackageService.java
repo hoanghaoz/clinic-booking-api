@@ -67,8 +67,22 @@ public class MedicalPackageService {
     // Postgres keeps microseconds: truncate so the response equals what a later read returns.
     version.setEffectiveFrom(
         coalesce(dto.effectiveFrom(), Instant.now().truncatedTo(ChronoUnit.MICROS)));
-    validateAgeRange(version);
     return version;
+  }
+
+  private static void clearFields(PackageVersion version, MedicalPackageUpdateDto dto) {
+    if (dto.clears(ClearableField.DESCRIPTION)) {
+      version.setDescription(null);
+    }
+    if (dto.clears(ClearableField.MIN_AGE)) {
+      version.setMinAge(null);
+    }
+    if (dto.clears(ClearableField.MAX_AGE)) {
+      version.setMaxAge(null);
+    }
+    if (dto.clears(ClearableField.INSTRUCTION)) {
+      version.setInstruction(null);
+    }
   }
 
   /** Checked on the merged version, so an update that sets only one bound is covered too. */
@@ -415,6 +429,7 @@ public class MedicalPackageService {
 
     PackageVersion packageVersion =
         createNewPackageVersion(dto, new PackageVersion(), medicalPackage);
+    validateAgeRange(packageVersion);
     packageVersionRepository.save(packageVersion);
     // Checks every specialty; an unknown or inactive one rolls the whole creation back.
     List<Long> specialtyIds =
@@ -441,6 +456,8 @@ public class MedicalPackageService {
       medicalPackage.setName(dto.name());
     }
     PackageVersion newVersion = createNewPackageVersion(dto, currentVersion, medicalPackage);
+    clearFields(newVersion, dto);
+    validateAgeRange(newVersion);
 
     // old version ends exactly when the new one starts: no gap, no overlap
     currentVersion.setEffectiveTo(newVersion.getEffectiveFrom());

@@ -141,4 +141,8 @@ public final class AuthDtos {
       TokenResponse tokenResponse, String refreshToken, long refreshExpiresIn) {}
 
   public record AccountIdentity(Long userId, String username, String role) {}
+
+  /** Enough for an admin to recognise an account when linking it to a profile. */
+  @Schema(requiredProperties = {"userId", "username", "email"})
+  public record AccountSummary(Long userId, String username, String email) {}
 }
