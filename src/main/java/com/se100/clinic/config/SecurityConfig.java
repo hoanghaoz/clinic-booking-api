@@ -105,6 +105,8 @@ public class SecurityConfig {
               auth.requestMatchers(
                       HttpMethod.GET, "/api/v1/payments/vnpay/ipn", "/api/v1/payments/vnpay/return")
                   .permitAll();
+              // SePay's servers have no token either; the call is checked by its signature.
+              auth.requestMatchers(HttpMethod.POST, "/api/v1/payments/sepay/webhook").permitAll();
               auth.requestMatchers("/api/v1/payments", "/api/v1/payments/**").authenticated();
               auth.requestMatchers("/api/v1/notifications", "/api/v1/notifications/**")
                   .authenticated();

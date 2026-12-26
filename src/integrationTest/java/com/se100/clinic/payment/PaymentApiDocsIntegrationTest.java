@@ -24,6 +24,17 @@ class PaymentApiDocsIntegrationTest extends AbstractPaymentIntegrationTest {
   }
 
   @Test
+  void startingASepayPayment_shouldDocumentCreation_andItsOwnErrors() {
+    Map<String, Object> responses = responses(PAYMENTS + "/sepay", "post");
+
+    assertThat(responses).containsKeys("201", "404", "409", "503").doesNotContainKey("200");
+    assertThat(description(responses, "409"))
+        .contains("APPOINTMENT_NOT_PAYABLE", "DEPOSIT_ALREADY_PAID", "PATIENT_PROFILE_REQUIRED");
+    assertThat(description(responses, "503")).contains("PAYMENT_GATEWAY_NOT_CONFIGURED");
+    assertThat(responses.get("201").toString()).contains("ApiResultStartedTransfer");
+  }
+
+  @Test
   void readingAPayment_shouldDocumentItsOwnErrors() {
     Map<String, Object> responses = responses(PAYMENTS + "/{publicId}", "get");
 

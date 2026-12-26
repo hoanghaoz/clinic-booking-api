@@ -19,7 +19,13 @@ class DepositGatewayCheckTest {
                     .getFailure()
                     .rootCause()
                     .hasMessageContaining("DEPOSIT_PERCENT")
-                    .hasMessageContaining("VNP_HASH_SECRET"));
+                    .hasMessageContaining("VNP_HASH_SECRET")
+                    .hasMessageContaining("SEPAY_WEBHOOK_SECRET"));
+  }
+
+  @Test
+  void application_shouldStart_whenDepositsAreOnAndOnlySepayIsSet() {
+    context(true, "", "webhook-secret").run(context -> assertThat(context).hasNotFailed());
   }
 
   @Test
@@ -33,6 +39,11 @@ class DepositGatewayCheckTest {
   }
 
   private static ApplicationContextRunner context(boolean depositsEnabled, String secret) {
+    return context(depositsEnabled, secret, "");
+  }
+
+  private static ApplicationContextRunner context(
+      boolean depositsEnabled, String secret, String sepaySecret) {
     AppointmentDepositService deposits = mock(AppointmentDepositService.class);
     when(deposits.depositsEnabled()).thenReturn(depositsEnabled);
     String tmnCode = secret.isEmpty() ? "" : "TESTTMN1";
@@ -41,6 +52,8 @@ class DepositGatewayCheckTest {
         .withBean(
             VnpayProperties.class,
             () -> new VnpayProperties(tmnCode, secret, "p", "a", "r", "i", null, null))
+        .withBean(
+            SepayProperties.class, () -> new SepayProperties("0123456789", "MBBank", sepaySecret))
         .withUserConfiguration(DepositGatewayCheck.class);
   }
 }

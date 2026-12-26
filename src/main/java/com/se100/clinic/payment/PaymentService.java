@@ -8,6 +8,7 @@ import com.se100.clinic.payment.PaymentDtos.PaymentView;
 import com.se100.clinic.payment.PaymentDtos.RefundView;
 import com.se100.clinic.payment.PaymentDtos.ReturnView;
 import com.se100.clinic.payment.PaymentDtos.StartedPayment;
+import com.se100.clinic.payment.PaymentDtos.StartedTransfer;
 import com.se100.clinic.payment.enums.InvoiceItemType;
 import com.se100.clinic.payment.enums.InvoiceKind;
 import com.se100.clinic.payment.enums.InvoicePayer;
@@ -18,6 +19,7 @@ import com.se100.clinic.shared.error.BusinessException;
 import com.se100.clinic.shared.error.ConflictException;
 import com.se100.clinic.shared.error.NotFoundException;
 import java.math.BigDecimal;
+import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -33,6 +35,14 @@ import org.springframework.transaction.annotation.Transactional;
 class PaymentService {
 
   static final String PROVIDER = "VNPAY";
+  static final String SEPAY = "SEPAY";
+
+  /** SePay finds this prefix in the transfer content; the same one is set on its dashboard. */
+  private static final String TRANSFER_PREFIX = "PK";
+
+  private static final String TRANSFER_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+  private static final int TRANSFER_LENGTH = 8;
+  private static final SecureRandom RANDOM = new SecureRandom();
 
   /** The longest a payment page stays open. */
   private static final Duration PAGE_LIFETIME = Duration.ofMinutes(15);
@@ -40,6 +50,8 @@ class PaymentService {
   private final VnpayProperties vnpay;
   private final VnpaySigner signer;
   private final VnpayPaymentPage page;
+  private final SepayProperties sepay;
+  private final SepayQr qr;
   private final AppointmentDepositService deposits;
   private final PatientBookingService patients;
   private final InvoiceRepository invoices;
@@ -55,6 +67,51 @@ class PaymentService {
   @Transactional
   StartedPayment startDeposit(Long userId, UUID appointmentPublicId, String clientIp) {
     requireGateway();
+    OpenDeposit open = openDeposit(userId, appointmentPublicId);
+    String reference = randomReference();
+
+    Payment payment = newDeposit(open, PROVIDER, PaymentMethod.BANK_CARD, reference);
+    payment.setVnpCreateDate(VnpayTime.format(open.now()));
+    payment.setNextQueryAt(VnpayQuerySchedule.first(open.now()));
+    payments.save(payment);
+
+    return new StartedPayment(
+        payment.getPublicId(),
+        page.url(reference, open.due(), payment.getVnpCreateDate(), open.expiresAt(), clientIp),
+        open.due(),
+        open.expiresAt());
+  }
+
+  /**
+   * Records a new bank transfer for what is left of the deposit and returns the QR to scan. SePay
+   * reports the money when it reaches the account.
+   */
+  @Transactional
+  StartedTransfer startSepayDeposit(Long userId, UUID appointmentPublicId) {
+    if (!sepay.configured()) {
+      throw notConfigured();
+    }
+    OpenDeposit open = openDeposit(userId, appointmentPublicId);
+    String reference = transferReference();
+
+    Payment payment = newDeposit(open, SEPAY, PaymentMethod.BANK_TRANSFER, reference);
+    payments.save(payment);
+
+    return new StartedTransfer(
+        payment.getPublicId(),
+        qr.url(reference, open.due()),
+        sepay.bank(),
+        sepay.accountNumber(),
+        reference,
+        open.due(),
+        open.expiresAt());
+  }
+
+  private record OpenDeposit(
+      DepositRequest request, Long patientId, BigDecimal due, Instant now, Instant expiresAt) {}
+
+  /** Locks the appointment and works out what is left to pay and until when. */
+  private OpenDeposit openDeposit(Long userId, UUID appointmentPublicId) {
     Long patientId = patientId(userId);
     DepositRequest deposit = deposits.lockForDeposit(appointmentPublicId, patientId);
     // Read after the lock, so a payment confirmed a moment ago is counted.
@@ -73,27 +130,23 @@ class PaymentService {
     Instant expiresAt =
         (deposit.payBefore().isBefore(latest) ? deposit.payBefore() : latest)
             .truncatedTo(ChronoUnit.SECONDS);
-    String reference = randomReference();
+    return new OpenDeposit(deposit, patientId, due, now, expiresAt);
+  }
 
+  /** The reference is also what makes the attempt unique. */
+  private Payment newDeposit(
+      OpenDeposit open, String provider, PaymentMethod method, String reference) {
     Payment payment = new Payment();
     payment.setReceiptCode("PT-" + reference);
-    payment.setInvoice(openInvoice(deposit, patientId));
+    payment.setInvoice(openInvoice(open.request(), open.patientId()));
     payment.setKind(PaymentKind.DEPOSIT);
-    payment.setMethod(PaymentMethod.BANK_CARD);
-    payment.setAmount(due);
-    payment.setProvider(PROVIDER);
+    payment.setMethod(method);
+    payment.setAmount(open.due());
+    payment.setProvider(provider);
     payment.setProviderReference(reference);
     payment.setIdempotencyKey(reference);
-    payment.setVnpCreateDate(VnpayTime.format(now));
-    payment.setExpiresAt(expiresAt);
-    payment.setNextQueryAt(VnpayQuerySchedule.first(now));
-    payments.save(payment);
-
-    return new StartedPayment(
-        payment.getPublicId(),
-        page.url(reference, due, payment.getVnpCreateDate(), expiresAt, clientIp),
-        due,
-        expiresAt);
+    payment.setExpiresAt(open.expiresAt());
+    return payment;
   }
 
   @Transactional(readOnly = true)
@@ -140,10 +193,14 @@ class PaymentService {
 
   private void requireGateway() {
     if (!vnpay.configured()) {
-      throw new BusinessException(
-          PaymentErrorCode.PAYMENT_GATEWAY_NOT_CONFIGURED,
-          "Thanh toán trực tuyến chưa được cấu hình");
+      throw notConfigured();
     }
+  }
+
+  private static BusinessException notConfigured() {
+    return new BusinessException(
+        PaymentErrorCode.PAYMENT_GATEWAY_NOT_CONFIGURED,
+        "Thanh toán trực tuyến chưa được cấu hình");
   }
 
   /** One patient invoice per appointment: the caller's lock on the appointment keeps it so. */
@@ -190,6 +247,14 @@ class PaymentService {
 
   private static String randomReference() {
     return UUID.randomUUID().toString().replace("-", "");
+  }
+
+  private static String transferReference() {
+    StringBuilder reference = new StringBuilder(TRANSFER_PREFIX);
+    for (int i = 0; i < TRANSFER_LENGTH; i++) {
+      reference.append(TRANSFER_ALPHABET.charAt(RANDOM.nextInt(TRANSFER_ALPHABET.length())));
+    }
+    return reference.toString();
   }
 
   private static NotFoundException notFound() {
