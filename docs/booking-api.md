@@ -76,8 +76,10 @@ phút. 15 phút này dành cho kết quả của khoản thanh toán thực hi�
 thời gian đó khung giờ vẫn được giữ.
 
 `POST /api/v1/payments/vnpay` với `{"appointmentPublicId":"<uuid>"}` tạo trang
-thanh toán VNPAY cho phần tạm ứng còn thiếu. Bật tỷ lệ lớn hơn 0 thì phải đặt
-`VNP_TMNCODE` và `VNP_HASH_SECRET`, nếu không ứng dụng không khởi động.
+thanh toán VNPAY cho phần tạm ứng còn thiếu; `POST /api/v1/payments/sepay` tạo
+mã VietQR (xem "Chuyển khoản qua SePay"). Bật tỷ lệ lớn hơn 0 thì phải cấu hình
+VNPAY (`VNP_TMNCODE`, `VNP_HASH_SECRET`) hoặc SePay (`SEPAY_ACCOUNT_NUMBER`,
+`SEPAY_BANK`, `SEPAY_WEBHOOK_SECRET`), nếu không ứng dụng không khởi động.
 
 VNPAY báo kết quả qua `GET /api/v1/payments/vnpay/ipn` (công khai, kiểm bằng chữ
 ký). Trả đủ cọc thì lịch `HELD` chuyển `CONFIRMED` và ghi lịch sử với người thao
@@ -183,6 +185,28 @@ tay (xem log); chưa có màn hình cho việc này. Khi yêu cầu hoàn `FAILE
 
 Chỉ bật tỷ lệ lớn hơn 0 khi thử nghiệm: các lần gọi VNPAY (hỏi kết quả, hoàn tiền)
 chưa được chạy với sandbox, nên chưa biết sandbox có trả đúng như tài liệu không.
+
+### Chuyển khoản qua SePay
+
+`POST /api/v1/payments/sepay` với `{"appointmentPublicId":"<uuid>"}` ghi một lần
+thanh toán `PENDING` và trả ảnh VietQR đã điền số tài khoản, số tiền và nội dung
+`PK` + 8 ký tự. Đây là tiền thật, vào tài khoản đã liên kết với SePay.
+
+Khi tiền tới, SePay gọi `POST /api/v1/payments/sepay/webhook` (công khai, kiểm chữ
+ký HMAC-SHA256 trên `{timestamp}.{body}`). Khoản tiền vào đúng tài khoản, đúng mã
+và đúng số tiền được xử lý như VNPAY: trả đủ cọc thì lịch `HELD` chuyển
+`CONFIRMED`; lịch không còn nhận được thì ghi yêu cầu hoàn. Một lần thanh toán chỉ
+được ghi nhận một lần. Trả lời `{"success":true}` kể cả khi khoản tiền không khớp
+(ghi log để xử lý tay); sai chữ ký trả `400`; lỗi khi xử lý trả `5xx` để SePay gửi
+lại.
+
+Chưa có: job đối soát khi mất webhook, và hoàn tiền tự động. Yêu cầu hoàn của
+khoản SePay nằm ở `PENDING`, phòng khám tự chuyển trả; riêng hoàn tiền thu dư ở
+quầy ghi luôn là đã trả, nên nhân viên phải chuyển khoản trước đó hoặc ngay sau đó. Sai số tiền, sai nội dung
+hoặc chuyển hai lần cùng một mã chỉ được ghi log.
+
+Trên my.sepay.vn: đặt cấu trúc mã thanh toán tiền tố `PK` + 8 chữ hoặc số; tạo
+webhook JSON, xác thực HMAC-SHA256, bật gửi lại khi server trả lỗi.
 
 Backend kiểm tra hồ sơ, quyền đặt, giới hạn ngày, tuổi vào ngày khám, giới tính,
 phiên bản gói, trùng giờ và hai cơ sở trong cùng ngày/ca. Khi xác nhận, giao

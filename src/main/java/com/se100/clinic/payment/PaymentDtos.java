@@ -29,11 +29,32 @@ public final class PaymentDtos {
       @Schema(description = "Số tiền cọc còn phải trả, đơn vị đồng") BigDecimal amount,
       @Schema(description = "Hạn của trang thanh toán") Instant expiresAt) {}
 
+  @Schema(
+      requiredProperties = {
+        "paymentPublicId",
+        "qrUrl",
+        "bank",
+        "accountNumber",
+        "transferContent",
+        "amount",
+        "expiresAt"
+      })
+  public record StartedTransfer(
+      UUID paymentPublicId,
+      @Schema(description = "Ảnh VietQR đã điền sẵn số tài khoản, số tiền và nội dung")
+          String qrUrl,
+      @Schema(description = "Ngân hàng nhận tiền") String bank,
+      @Schema(description = "Số tài khoản nhận tiền") String accountNumber,
+      @Schema(description = "Nội dung chuyển khoản, phải giữ nguyên") String transferContent,
+      @Schema(description = "Số tiền cọc còn phải trả, đơn vị đồng") BigDecimal amount,
+      @Schema(description = "Hạn chuyển khoản") Instant expiresAt) {}
+
   @Schema(requiredProperties = {"publicId", "appointmentPublicId", "status", "amount"})
   public record PaymentView(
       UUID publicId,
       UUID appointmentPublicId,
-      @Schema(description = "Chỉ đổi khi VNPAY xác nhận với máy chủ") TransactionStatus status,
+      @Schema(description = "Chỉ đổi khi cổng thanh toán xác nhận với máy chủ")
+          TransactionStatus status,
       BigDecimal amount,
       Instant expiresAt,
       Instant paidAt,

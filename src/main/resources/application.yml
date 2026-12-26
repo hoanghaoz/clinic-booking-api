@@ -166,6 +166,12 @@ app:
       # Limits of one call to the query and refund API.
       connect-timeout: 10s
       read-timeout: 30s
+    sepay:
+      # The account SePay watches and the webhook's secret. From the environment only; blank means
+      # SePay is off.
+      account-number: ${SEPAY_ACCOUNT_NUMBER:}
+      bank: ${SEPAY_BANK:}
+      webhook-secret: ${SEPAY_WEBHOOK_SECRET:}
 
   outbox:
     # How long to wait before retrying a failed message.
