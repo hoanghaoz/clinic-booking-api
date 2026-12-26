@@ -22,7 +22,7 @@ public final class SettlementDtos {
   /**
    * The final amount of one visit. All amounts are in VND and never negative.
    *
-   * @param baseFee the price fixed when the appointment was booked
+   * @param baseFee the price fixed when the appointment was booked, 0 under a corporate contract
    * @param additionalFees the fees of services the doctor ordered during the visit
    * @param totalFee {@code baseFee + additionalFees}
    * @param collected money received (payments that succeeded) less money returned or on its way

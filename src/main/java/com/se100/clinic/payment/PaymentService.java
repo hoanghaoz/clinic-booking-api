@@ -10,6 +10,7 @@ import com.se100.clinic.payment.PaymentDtos.ReturnView;
 import com.se100.clinic.payment.PaymentDtos.StartedPayment;
 import com.se100.clinic.payment.enums.InvoiceItemType;
 import com.se100.clinic.payment.enums.InvoiceKind;
+import com.se100.clinic.payment.enums.InvoicePayer;
 import com.se100.clinic.payment.enums.InvoiceStatus;
 import com.se100.clinic.payment.enums.PaymentKind;
 import com.se100.clinic.payment.enums.PaymentMethod;
@@ -145,11 +146,11 @@ class PaymentService {
     }
   }
 
-  /** One invoice per appointment: the caller's lock on the appointment keeps it that way. */
+  /** One patient invoice per appointment: the caller's lock on the appointment keeps it so. */
   private Invoice openInvoice(DepositRequest deposit, Long patientId) {
     return invoices
-        .findFirstByAppointmentIdAndKindAndStatusNotOrderById(
-            deposit.appointmentId(), InvoiceKind.STANDARD, InvoiceStatus.VOID)
+        .findFirstByAppointmentIdAndPayerAndKindAndStatusNotOrderById(
+            deposit.appointmentId(), InvoicePayer.PATIENT, InvoiceKind.STANDARD, InvoiceStatus.VOID)
         .orElseGet(() -> createInvoice(deposit, patientId));
   }
 
@@ -161,6 +162,10 @@ class PaymentService {
     invoice.setSubtotal(deposit.price());
     invoice.setTotalAmount(deposit.price());
     invoices.save(invoice);
+    // A contract visit is billed to the company; the patient's invoice only holds the deposit.
+    if (deposit.price().signum() == 0) {
+      return invoice;
+    }
 
     InvoiceItem fee = new InvoiceItem();
     fee.setInvoice(invoice);

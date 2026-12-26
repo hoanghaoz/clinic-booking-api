@@ -62,6 +62,7 @@ class LedgerService {
                         invoice.getPublicId(),
                         invoice.getCode(),
                         invoice.getKind(),
+                        invoice.getPayer(),
                         codes.get(invoice.getAdjustsInvoiceId()),
                         invoice.getStatus(),
                         invoice.getTotalAmount(),

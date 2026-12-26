@@ -164,6 +164,9 @@ public class ReportExportService {
               case "lateCancelled" -> "hủy trễ";
               case "noShow" -> "no-show";
               case "restrictedPatients" -> "bệnh nhân đang hạn chế";
+              case "packagePercent" -> "tỷ trọng gói khám (%)";
+              case "servicePercent" -> "tỷ trọng dịch vụ đặt lẻ (%)";
+              case "additionalPercent" -> "tỷ trọng dịch vụ phát sinh (%)";
               default -> key;
             });
   }

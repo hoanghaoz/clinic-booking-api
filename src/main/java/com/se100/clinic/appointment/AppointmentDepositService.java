@@ -86,7 +86,7 @@ public class AppointmentDepositService {
     }
     return new DepositRequest(
         appointment.getId(),
-        appointment.getPriceSnapshot(),
+        patientPrice(appointment),
         appointment.getDepositRequired(),
         payBefore);
   }
@@ -171,16 +171,39 @@ public class AppointmentDepositService {
     return appointments.findPublicId(appointmentId, patientId);
   }
 
-  /** The price fixed when the appointment was booked; it does not change with the price list. */
+  /**
+   * What the patient pays for the visit itself: the price fixed at booking, or nothing when a
+   * corporate contract covers it. Services added during the visit are not part of it.
+   */
   @Transactional(readOnly = true)
-  public BigDecimal bookedPrice(Long appointmentId) {
+  public BigDecimal patientPrice(Long appointmentId) {
     return appointments
-        .findPriceSnapshot(appointmentId)
-        .orElseThrow(
-            () ->
-                new NotFoundException(
-                    ReservationErrorCode.APPOINTMENT_NOT_FOUND, "Không tìm thấy lịch hẹn"));
+        .findById(appointmentId)
+        .map(AppointmentDepositService::patientPrice)
+        .orElseThrow(AppointmentDepositService::appointmentNotFound);
   }
+
+  /** The agreed package price the company owes, empty when no contract covers the appointment. */
+  @Transactional(readOnly = true)
+  public Optional<CorporatePrice> corporatePrice(Long appointmentId) {
+    return appointments
+        .findById(appointmentId)
+        .filter(a -> a.getContractMemberId() != null)
+        .map(a -> new CorporatePrice(a.getContractMemberId(), a.getPriceSnapshot()));
+  }
+
+  private static BigDecimal patientPrice(Appointment appointment) {
+    return appointment.getContractMemberId() == null
+        ? appointment.getPriceSnapshot()
+        : BigDecimal.ZERO;
+  }
+
+  private static NotFoundException appointmentNotFound() {
+    return new NotFoundException(
+        ReservationErrorCode.APPOINTMENT_NOT_FOUND, "Không tìm thấy lịch hẹn");
+  }
+
+  public record CorporatePrice(Long contractMemberId, BigDecimal price) {}
 
   /**
    * Finds the appointment a patient names by its code, for staff at the desk. The code is matched
@@ -207,7 +230,7 @@ public class AppointmentDepositService {
   public record CounterAppointment(Long id, Long clinicId, AppointmentStatus status) {}
 
   /**
-   * @param price the booked price
+   * @param price what the patient's invoice charges for the visit, 0 under a corporate contract
    * @param depositRequired the whole deposit, including anything already paid
    * @param payBefore the start of the visit, or the end of the hold when that comes first
    */

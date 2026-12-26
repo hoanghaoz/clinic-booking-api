@@ -4,6 +4,7 @@ import static com.se100.clinic.reporting.Report.*;
 
 import com.se100.clinic.reporting.*;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.util.*;
@@ -145,7 +146,48 @@ public class PaymentReportingService implements ReportProvider {
             money("baseRevenue", "Doanh thu phí gốc"),
             money("additionalRevenue", "Doanh thu phát sinh"),
             money("netRevenue", "Doanh thu thuần"));
-    return report(code, "Gói khám và cơ cấu doanh thu", f, columns, rows);
+    Report mix = report(code, "Gói khám và cơ cấu doanh thu", f, columns, rows);
+    mix.totals().putAll(shares(rows));
+    return mix;
+  }
+
+  /**
+   * Splits net revenue into packages, services booked on their own and services added during a
+   * visit. The last share is what remains of 100, so rounding never breaks the total.
+   */
+  private static Map<String, Object> shares(List<Map<String, Object>> rows) {
+    BigDecimal packages = BigDecimal.ZERO;
+    BigDecimal services = BigDecimal.ZERO;
+    BigDecimal net = BigDecimal.ZERO;
+    for (Map<String, Object> row : rows) {
+      BigDecimal base = new BigDecimal(row.get("baseRevenue").toString());
+      if ("PACKAGE".equals(row.get("kind"))) packages = packages.add(base);
+      else services = services.add(base);
+      net = net.add(new BigDecimal(row.get("netRevenue").toString()));
+    }
+    // Refunds can outweigh collections in a period; a share of that means nothing.
+    if (net.signum() <= 0) {
+      return row(
+          "packagePercent",
+          BigDecimal.ZERO,
+          "servicePercent",
+          BigDecimal.ZERO,
+          "additionalPercent",
+          BigDecimal.ZERO);
+    }
+    BigDecimal packageShare = percent(packages, net);
+    BigDecimal serviceShare = percent(services, net);
+    return row(
+        "packagePercent",
+        packageShare,
+        "servicePercent",
+        serviceShare,
+        "additionalPercent",
+        BigDecimal.valueOf(100).subtract(packageShare).subtract(serviceShare));
+  }
+
+  private static BigDecimal percent(BigDecimal part, BigDecimal whole) {
+    return part.multiply(BigDecimal.valueOf(100)).divide(whole, 2, RoundingMode.HALF_UP);
   }
 
   private Report report(
