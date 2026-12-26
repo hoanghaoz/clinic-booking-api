@@ -1,5 +1,6 @@
 package com.se100.clinic.appointment;
 
+import com.se100.clinic.appointment.AppointmentSlotReleased.ReleaseCause;
 import com.se100.clinic.appointment.BookingDtos.Ticket;
 import com.se100.clinic.appointment.WaitlistDtos.CreateWaitlistRequest;
 import com.se100.clinic.appointment.WaitlistDtos.WaitlistItem;
@@ -38,6 +39,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -74,6 +76,7 @@ public class WaitlistService {
   private final AppointmentReservationService reservations;
   private final AppointmentBookingService booking;
   private final EntityManager entityManager;
+  private final ApplicationEventPublisher events;
   private final Clock clock;
   private final ZoneId zone;
 
@@ -90,6 +93,7 @@ public class WaitlistService {
       AppointmentReservationService reservations,
       AppointmentBookingService booking,
       EntityManager entityManager,
+      ApplicationEventPublisher events,
       Clock clock,
       @Value("${app.timezone}") String timezone) {
     this.patients = patients;
@@ -104,6 +108,7 @@ public class WaitlistService {
     this.reservations = reservations;
     this.booking = booking;
     this.entityManager = entityManager;
+    this.events = events;
     this.clock = clock;
     this.zone = ZoneId.of(timezone);
   }
@@ -318,7 +323,7 @@ public class WaitlistService {
 
   /**
    * Cancels a WAITING entry, or declines an active OFFERED hold (cancelling its HELD appointment
-   * and releasing its slots without cascading to the next person — EXT-06 belongs to Sprint 5).
+   * and releasing its slots, which invites the next eligible waiting patient).
    */
   @Transactional
   public void cancel(@NotNull Long userId, @NotNull UUID publicId) {
@@ -366,6 +371,13 @@ public class WaitlistService {
         history.setNewEndAt(appointment.getEndAt());
         entityManager.persist(history);
         reservations.release(appointment.getId());
+        events.publishEvent(
+            new AppointmentSlotReleased(
+                appointment.getId(),
+                appointment.getScheduleId(),
+                appointment.getStartAt(),
+                appointment.getEndAt(),
+                ReleaseCause.CANCELLED));
       }
     }
 

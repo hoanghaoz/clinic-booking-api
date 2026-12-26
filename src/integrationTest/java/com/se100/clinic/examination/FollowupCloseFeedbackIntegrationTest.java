@@ -303,6 +303,103 @@ class FollowupCloseFeedbackIntegrationTest extends AbstractIntegrationTest {
     assertThat(eventsOf(visit)).isEqualTo(1);
   }
 
+  // ---- CORP-04 -------------------------------------------------------------------------------
+
+  @Test
+  void close_shouldBillTheCompany_andReturnTheDepositOfAContractVisit() {
+    var f = new Fixture();
+    String visit = f.openVisit(f.data.patientId());
+    var member = f.putUnderContract(visit, "90000");
+    f.issueSummary(visit);
+    f.collect(visit, "10000");
+
+    var closed = post(visit + "/close", f.doctorToken, null);
+
+    assertThat(status(closed)).isEqualTo(200);
+    var settlement = map(data(closed).get("settlement"));
+    assertThat(money(settlement.get("totalFee"))).isEqualByComparingTo("0");
+    assertThat(money(settlement.get("amountToReturn"))).isEqualByComparingTo("10000");
+    assertThat(invoices(visit))
+        .extracting(
+            i -> i.get("payer") + " " + i.get("status") + " " + money(i.get("total_amount")))
+        .containsExactly("PATIENT ISSUED 0.00", "COMPANY ISSUED 90000.00");
+    var company = invoices(visit).get(1);
+    assertThat(company)
+        .containsEntry("company_id", member.companyId())
+        .containsEntry("contract_id", member.contractId())
+        .containsEntry("buyer_name_snapshot", "Công ty mẫu")
+        .containsEntry("buyer_address_snapshot", "1 Xa lộ Hà Nội");
+    assertThat((String) company.get("buyer_tax_code_snapshot")).startsWith("TAX");
+
+    var progress =
+        get(
+            "/api/v1/companies/"
+                + member.companyPublicId()
+                + "/contracts/"
+                + member.contractPublicId()
+                + "/progress",
+            f.adminToken);
+    assertThat(money(data(progress).get("invoicedAmount"))).isEqualByComparingTo("90000");
+    assertThat(data(progress)).containsEntry("completed", 1);
+  }
+
+  @Test
+  void close_shouldAskThePatientOnlyForExtras_underAContract() {
+    var f = new Fixture();
+    String visit = f.openVisit(f.data.patientId());
+    f.putUnderContract(visit, "90000");
+    f.verifiedOrder(visit, 50000);
+    f.issueSummary(visit);
+
+    var check = get(VISITS + "/" + visit + "/close-check", f.doctorToken);
+    assertThat(maps(data(check).get("missing")))
+        .extracting(item -> item.get("message"))
+        .containsExactly("Còn phải thu 50.000 đ");
+    f.collect(visit, "50000");
+    assertThat(status(post(visit + "/close", f.doctorToken, null))).isEqualTo(200);
+
+    assertThat(invoices(visit))
+        .extracting(i -> i.get("payer") + " " + money(i.get("total_amount")))
+        .containsExactly("PATIENT 50000.00", "COMPANY 90000.00");
+  }
+
+  @Test
+  void close_shouldLeaveOnlyTheCompanyInvoice_whenTheContractCoversEverything() {
+    var f = new Fixture();
+    String visit = f.openVisit(f.data.patientId());
+    f.putUnderContract(visit, "90000");
+    f.issueSummary(visit);
+
+    assertThat(status(post(visit + "/close", f.doctorToken, null))).isEqualTo(200);
+
+    assertThat(invoices(visit))
+        .extracting(i -> i.get("payer") + " " + money(i.get("total_amount")))
+        .containsExactly("COMPANY 90000.00");
+    // The counter looks codes up in upper case, which is how booking writes them.
+    String code =
+        jdbc.queryForObject(
+            "update appointments set code = upper(code) where id = (select appointment_id from"
+                + " medical_visits where public_id = ?::uuid) returning code",
+            String.class,
+            visit);
+    var ledger = get("/api/v1/payments/appointments/" + code + "/ledger", f.staffToken);
+    assertThat(status(ledger)).isEqualTo(200);
+    assertThat(maps(data(ledger).get("invoices")))
+        .extracting(i -> i.get("payer"))
+        .containsExactly("COMPANY");
+  }
+
+  private List<Map<String, Object>> invoices(String visit) {
+    return jdbc.queryForList(
+        "select i.* from invoices i join medical_visits v on v.appointment_id = i.appointment_id"
+            + " where v.public_id = ?::uuid order by i.id",
+        visit);
+  }
+
+  private static BigDecimal money(Object value) {
+    return new BigDecimal(value.toString());
+  }
+
   // ---- EXAM-10 -------------------------------------------------------------------------------
 
   @Test
@@ -679,13 +776,18 @@ class FollowupCloseFeedbackIntegrationTest extends AbstractIntegrationTest {
     }
 
     String addOrder(String visit, String name) {
+      return addOrder(visit, name, 0);
+    }
+
+    private String addOrder(String visit, String name, int price) {
       String item =
           jdbc.queryForObject(
               "insert into medical_items (public_id, name, price, type, active, created_at, updated_at)"
-                  + " values (?, ?, 0, 'LAB', true, now(), now()) returning public_id::text",
+                  + " values (?, ?, ?, 'LAB', true, now(), now()) returning public_id::text",
               String.class,
               UUID.randomUUID(),
-              name);
+              name,
+              price);
       var created =
           call(
               HttpMethod.POST,
@@ -698,7 +800,14 @@ class FollowupCloseFeedbackIntegrationTest extends AbstractIntegrationTest {
 
     /** Verified result, issued summary and the base fee paid: nothing is missing any more. */
     void makeReady(String visit) {
-      String order = addOrder(visit, "Xét nghiệm " + UUID.randomUUID().toString().substring(0, 6));
+      verifiedOrder(visit, 0);
+      issueSummary(visit);
+      collect(visit, "100000");
+    }
+
+    void verifiedOrder(String visit, int price) {
+      String order =
+          addOrder(visit, "Xét nghiệm " + UUID.randomUUID().toString().substring(0, 6), price);
       String result = "/api/v1/medical-orders/" + order + "/result";
       assertThat(
               status(
@@ -706,6 +815,9 @@ class FollowupCloseFeedbackIntegrationTest extends AbstractIntegrationTest {
           .isEqualTo(200);
       assertThat(status(call(HttpMethod.POST, result + "/verify", doctorToken, null)))
           .isEqualTo(200);
+    }
+
+    void issueSummary(String visit) {
       assertThat(
               status(
                   call(
@@ -723,32 +835,51 @@ class FollowupCloseFeedbackIntegrationTest extends AbstractIntegrationTest {
                   call(
                       HttpMethod.POST, VISITS + "/" + visit + "/summary/issue", doctorToken, null)))
           .isEqualTo(200);
-      collect(visit);
     }
 
-    /** The counter collected the visit's base price. */
-    private void collect(String visit) {
+    /** Makes the visit's appointment a booking of an employee under a corporate contract. */
+    ScheduleTestData.CorporateMember putUnderContract(String visit, String agreedPrice) {
+      var member = data.corporateMember(agreedPrice);
+      jdbc.update(
+          "update appointments set contract_member_id = ?, price_snapshot = ? where id = ?",
+          member.id(),
+          new BigDecimal(agreedPrice),
+          appointmentOf(visit));
+      return member;
+    }
+
+    private long appointmentOf(String visit) {
+      return jdbc.queryForObject(
+          "select appointment_id from medical_visits where public_id = ?::uuid", Long.class, visit);
+    }
+
+    /** The counter collected money for the visit, on its open invoice when it has one. */
+    void collect(String visit, String amount) {
       String reference = UUID.randomUUID().toString().replace("-", "");
-      long appointment =
-          jdbc.queryForObject(
-              "select appointment_id from medical_visits where public_id = ?::uuid",
+      long appointment = appointmentOf(visit);
+      var open =
+          jdbc.queryForList(
+              "select id from invoices where appointment_id = ? order by id",
               Long.class,
-              visit);
-      long invoice =
-          jdbc.queryForObject(
-              "insert into invoices (public_id, code, appointment_id, buyer_name_snapshot, subtotal, total_amount)"
-                  + " values (?, ?, ?, 'Test patient', 0, 0) returning id",
-              Long.class,
-              UUID.randomUUID(),
-              "HD-" + reference,
               appointment);
+      long invoice =
+          open.isEmpty()
+              ? jdbc.queryForObject(
+                  "insert into invoices (public_id, code, appointment_id, buyer_name_snapshot,"
+                      + " subtotal, total_amount) values (?, ?, ?, 'Test patient', 0, 0)"
+                      + " returning id",
+                  Long.class,
+                  UUID.randomUUID(),
+                  "HD-" + reference,
+                  appointment)
+              : open.getFirst();
       jdbc.update(
           "insert into payments (public_id, receipt_code, invoice_id, kind, method, amount, status, idempotency_key, paid_at)"
               + " values (?, ?, ?, 'SETTLEMENT', 'CASH', ?, 'SUCCEEDED', ?, now())",
           UUID.randomUUID(),
           "PT-" + reference,
           invoice,
-          new BigDecimal("100000"),
+          new BigDecimal(amount),
           reference);
     }
   }

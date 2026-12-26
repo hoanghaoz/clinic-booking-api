@@ -10,8 +10,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * <b>PUBLIC</b> — the final amount of a visit: the booked price plus the fees of services ordered
- * during the visit, less what was collected. Called by the examination flow (EXAM-09).
+ * <b>PUBLIC</b> — what the patient finally pays for a visit: the booked price (nothing under a
+ * corporate contract) plus the fees of services ordered during the visit, less what was collected.
+ * Called by the examination flow (EXAM-09).
  */
 @Service
 @RequiredArgsConstructor
@@ -22,7 +23,7 @@ public class SettlementService {
   /** Read-only: nothing is written, so the answer can be asked for as often as needed. */
   @Transactional(readOnly = true)
   public Settlement settle(Long appointmentId) {
-    BigDecimal baseFee = appointmentDeposits.bookedPrice(appointmentId);
+    BigDecimal baseFee = appointmentDeposits.patientPrice(appointmentId);
     Totals totals = queries.totalsOf(appointmentId);
     BigDecimal additionalFees = totals.additionalFees();
     BigDecimal totalFee = baseFee.add(additionalFees);

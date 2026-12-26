@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import com.se100.clinic.payment.SettlementDtos.Outcome;
 import com.se100.clinic.payment.enums.InvoiceItemType;
 import com.se100.clinic.payment.enums.InvoiceKind;
+import com.se100.clinic.payment.enums.InvoicePayer;
 import com.se100.clinic.payment.enums.InvoiceStatus;
 import com.se100.clinic.payment.enums.PaymentKind;
 import com.se100.clinic.payment.enums.PaymentMethod;
@@ -106,11 +107,14 @@ public final class PaymentDtos {
       @Schema(description = "Mọi lần hoàn, kể cả đang chờ hoặc thất bại")
           List<LedgerRefund> refunds) {}
 
-  @Schema(requiredProperties = {"publicId", "code", "kind", "status", "totalAmount", "lines"})
+  @Schema(
+      requiredProperties = {"publicId", "code", "kind", "payer", "status", "totalAmount", "lines"})
   public record LedgerInvoice(
       UUID publicId,
       String code,
       InvoiceKind kind,
+      @Schema(description = "PATIENT: bệnh nhân trả, COMPANY: doanh nghiệp trả theo hợp đồng")
+          InvoicePayer payer,
       @Schema(description = "Mã hóa đơn được điều chỉnh, null khi là hóa đơn chính")
           String adjustsInvoiceCode,
       @Schema(description = "DRAFT chưa phát hành, ISSUED đã phát hành và không sửa nữa")

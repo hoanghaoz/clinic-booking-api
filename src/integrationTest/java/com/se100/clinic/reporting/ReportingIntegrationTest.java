@@ -313,6 +313,70 @@ class ReportingIntegrationTest extends AbstractIntegrationTest {
     assertThat(get(path, tokenFor(hr)).getStatusCode().value()).isEqualTo(403);
   }
 
+  @Test
+  void productMixShowsSharesOfPackagesStandaloneServicesAndAdditionalCharges() {
+    var f = ScheduleTestData.create(jdbc);
+    long schedule =
+        f.schedule(
+            f.doctorId(), f.roomId(), "MORNING", f.start(), f.start().plusSeconds(7200), "OPEN");
+    var member = f.corporateMember("100");
+    long packaged = f.appointment(schedule, f.start(), 20, "COMPLETED");
+    jdbc.update(
+        "update appointments set package_version_id = (select cp.package_version_id"
+            + " from contract_members m join contract_packages cp on cp.id = m.contract_package_id"
+            + " where m.id = ?) where id = ?",
+        member.id(),
+        packaged);
+    long single = f.appointment(schedule, f.start().plusSeconds(1200), 20, "COMPLETED");
+    jdbc.update(
+        "update appointments set service_id = (select id from medical_services where public_id = ?)"
+            + " where id = ?",
+        service(),
+        single);
+    long packagedInvoice = invoice(packaged, "ISSUED", null);
+    item(packagedInvoice, "BASE_FEE", 300);
+    item(packagedInvoice, "ADDITIONAL", 100);
+    payment(packagedInvoice, "BANK_CARD", "SUCCEEDED", 400, "2026-12-02T02:00:00Z");
+    long singleInvoice = invoice(single, "ISSUED", null);
+    item(singleInvoice, "BASE_FEE", 100);
+    payment(singleInvoice, "CASH", "SUCCEEDED", 100, "2026-12-02T02:00:00Z");
+    String admin = token("ADMIN");
+    String path = "/api/v1/reports/REP_02?fromDate=2026-12-02&toDate=2026-12-02&clinicId=";
+
+    Map<?, ?> totals = totals(get(path + f.clinicId(), admin));
+    assertThat(new BigDecimal(totals.get("packagePercent").toString())).isEqualByComparingTo("60");
+    assertThat(new BigDecimal(totals.get("servicePercent").toString())).isEqualByComparingTo("20");
+    assertThat(new BigDecimal(totals.get("additionalPercent").toString()))
+        .isEqualByComparingTo("20");
+
+    Map<?, ?> empty = totals(get(path + "9223372036854775806", admin));
+    for (String key : List.of("packagePercent", "servicePercent", "additionalPercent"))
+      assertThat(new BigDecimal(empty.get(key).toString())).as(key).isEqualByComparingTo("0");
+  }
+
+  private static Map<?, ?> totals(ResponseEntity<Map> response) {
+    assertThat(response.getStatusCode().value()).isEqualTo(200);
+    return (Map<?, ?>) ((Map<?, ?>) response.getBody().get("data")).get("totals");
+  }
+
+  private UUID service() {
+    UUID id = UUID.randomUUID();
+    jdbc.update(
+        "insert into medical_services(public_id,name,price,duration_minutes) values(?,'Khám lẻ',100,20)",
+        id);
+    return id;
+  }
+
+  private void item(long invoice, String type, int amount) {
+    jdbc.update(
+        "insert into invoice_items(invoice_id,type,charge_key,description_snapshot,quantity,unit_price,line_total) values(?,?,?,'Phí',1,?,?)",
+        invoice,
+        type,
+        UUID.randomUUID().toString(),
+        amount,
+        amount);
+  }
+
   private long member(long item, long patient, String code, long user) {
     return jdbc.queryForObject(
         "insert into contract_members(contract_package_id,patient_id,employee_code,uploaded_by_user_id) values(?,?,?,?) returning id",

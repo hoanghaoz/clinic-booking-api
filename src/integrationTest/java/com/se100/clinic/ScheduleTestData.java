@@ -59,6 +59,67 @@ public record ScheduleTestData(
         jdbc, clinic, room, otherRoom, doctor, otherDoctor, specialty, patient, username, password);
   }
 
+  /** An active corporate contract with this patient enrolled at the given package price. */
+  public CorporateMember corporateMember(String agreedPrice) {
+    String suffix = UUID.randomUUID().toString().substring(0, 8);
+    long admin = user(jdbc, "corp_admin_" + suffix, password, "ADMIN");
+    UUID companyPublicId = UUID.randomUUID();
+    long company =
+        jdbc.queryForObject(
+            "insert into companies (public_id, code, name, tax_code, address)"
+                + " values (?, ?, 'Công ty mẫu', ?, '1 Xa lộ Hà Nội') returning id",
+            Long.class,
+            companyPublicId,
+            "C_" + suffix,
+            "TAX" + suffix);
+    UUID contractPublicId = UUID.randomUUID();
+    long contract =
+        jdbc.queryForObject(
+            "insert into corporate_contracts (public_id, company_id, code, starts_on, ends_on,"
+                + " status, created_by_user_id) values (?, ?, ?, current_date - 30,"
+                + " current_date + 90, 'ACTIVE', ?) returning id",
+            Long.class,
+            contractPublicId,
+            company,
+            "HD_" + suffix,
+            admin);
+    long product =
+        jdbc.queryForObject(
+            "insert into medical_packages (public_id, code, name) values (?, ?, 'Gói mẫu')"
+                + " returning id",
+            Long.class,
+            UUID.randomUUID(),
+            "PK_" + suffix);
+    long version =
+        jdbc.queryForObject(
+            "insert into package_versions (package_id, version, code, name, unit_price, class,"
+                + " status, consultation_minutes, effective_from) values (?, 'v1', ?, 'Gói mẫu',"
+                + " 500000, 'STANDARD', 'OPENING', 20, now()) returning id",
+            Long.class,
+            product,
+            "PK_" + suffix + "_V1");
+    long item =
+        jdbc.queryForObject(
+            "insert into contract_packages (contract_id, package_version_id, agreed_price)"
+                + " values (?, ?, ?) returning id",
+            Long.class,
+            contract,
+            version,
+            new java.math.BigDecimal(agreedPrice));
+    long member =
+        jdbc.queryForObject(
+            "insert into contract_members (contract_package_id, patient_id, employee_code,"
+                + " uploaded_by_user_id) values (?, ?, 'NV1', ?) returning id",
+            Long.class,
+            item,
+            patientId,
+            admin);
+    return new CorporateMember(member, company, contract, companyPublicId, contractPublicId);
+  }
+
+  public record CorporateMember(
+      long id, long companyId, long contractId, UUID companyPublicId, UUID contractPublicId) {}
+
   public static long user(JdbcTemplate jdbc, String username, String password, String role) {
     return jdbc.queryForObject(
         """

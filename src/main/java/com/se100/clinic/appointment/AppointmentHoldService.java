@@ -1,5 +1,6 @@
 package com.se100.clinic.appointment;
 
+import com.se100.clinic.appointment.AppointmentSlotReleased.ReleaseCause;
 import com.se100.clinic.appointment.enums.AppointmentAction;
 import com.se100.clinic.appointment.enums.AppointmentActor;
 import com.se100.clinic.appointment.enums.AppointmentStatus;
@@ -10,6 +11,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -22,6 +24,7 @@ class AppointmentHoldService {
   private final AppointmentReservationService reservations;
   private final ScheduleService schedules;
   private final EntityManager entityManager;
+  private final ApplicationEventPublisher events;
   private final BookingProperties properties;
   private final Clock clock;
 
@@ -65,8 +68,19 @@ class AppointmentHoldService {
     history.setNewEndAt(appointment.getEndAt());
     entityManager.persist(history);
     reservations.release(appointmentId);
-    waitlists.transitionOfferedByAppointmentId(
-        appointmentId, WaitlistStatus.EXPIRED, clock.instant());
+    boolean wasWaitlistOffer =
+        waitlists.transitionOfferedByAppointmentId(
+                appointmentId, WaitlistStatus.EXPIRED, clock.instant())
+            > 0;
+    if (wasWaitlistOffer) {
+      events.publishEvent(
+          new AppointmentSlotReleased(
+              appointmentId,
+              scheduleId,
+              appointment.getStartAt(),
+              appointment.getEndAt(),
+              ReleaseCause.EXPIRED));
+    }
     return true;
   }
 

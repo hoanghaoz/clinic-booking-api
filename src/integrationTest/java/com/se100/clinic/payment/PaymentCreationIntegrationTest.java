@@ -2,6 +2,7 @@ package com.se100.clinic.payment;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.se100.clinic.ScheduleTestData;
 import java.net.URI;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
@@ -302,6 +303,30 @@ class PaymentCreationIntegrationTest extends AbstractPaymentIntegrationTest {
   }
 
   /** Moves the visit and its hold deadline to whole seconds relative to now, in minutes. */
+  @Test
+  void contractBooking_shouldTakeTheDeposit_withoutChargingThePatientThePackage() {
+    Booked booked = book(100000);
+    var data = ScheduleTestData.create(jdbc);
+    jdbc.update(
+        "update appointments set contract_member_id = ? where id = ?",
+        data.corporateMember("100000").id(),
+        booked.id());
+
+    assertThat(pay(booked.token(), booked.publicId()).getStatusCode().value()).isEqualTo(201);
+
+    assertThat(
+            jdbc.queryForMap(
+                "select payer, total_amount::int as total,"
+                    + " (select count(*) from invoice_items where invoice_id = i.id) as lines,"
+                    + " (select amount::int from payments where invoice_id = i.id) as deposit"
+                    + " from invoices i where appointment_id = ?",
+                booked.id()))
+        .containsEntry("payer", "PATIENT")
+        .containsEntry("total", 0)
+        .containsEntry("lines", 0L)
+        .containsEntry("deposit", 30000);
+  }
+
   private void startsAndHoldsFor(Booked booked, int startInMinutes, int holdForMinutes) {
     jdbc.update(
         """

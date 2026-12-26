@@ -46,6 +46,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 
 @ExtendWith(MockitoExtension.class)
@@ -71,6 +72,7 @@ class WaitlistServiceTest {
   @Mock private AppointmentReservationService reservations;
   @Mock private AppointmentBookingService booking;
   @Mock private EntityManager entityManager;
+  @Mock private ApplicationEventPublisher events;
 
   private WaitlistService service;
 
@@ -90,6 +92,7 @@ class WaitlistServiceTest {
             reservations,
             booking,
             entityManager,
+            events,
             Clock.fixed(NOW, VN),
             "Asia/Ho_Chi_Minh");
 

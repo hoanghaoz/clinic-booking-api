@@ -11,7 +11,7 @@ Gốc API là `/api/v1/waitlists`. Mọi endpoint yêu cầu JWT của tài kho�
 - **Xác nhận & hết hạn giữ chỗ:**
   - Nếu không yêu cầu tạm ứng (`depositRequired = 0`): bệnh nhân xác nhận trong hạn qua `POST /api/v1/waitlists/me/{publicId}/confirm` → lịch `HELD` chuyển `CONFIRMED`, mục chờ chuyển `BOOKED`, trả phiếu đặt lịch kèm QR.
   - Nếu bật tạm ứng (`DEPOSIT_PERCENT > 0`, `depositRequired > 0`): xác nhận qua thanh toán VNPAY (`POST /api/v1/payments/vnpay`); khi IPN/querydr xác nhận tiền cọc, mục chờ tự chuyển `BOOKED`.
-  - Xác nhận sau hạn → `409 WAITLIST_OFFER_EXPIRED`. Job `WaitlistExpiryJob` (`app.waitlist.expiry-cron`) tự hết hạn lời mời quá hạn, nhả slot về trạng thái mở (tự chuyển người kế tiếp thuộc `EXT-06`, Sprint 5) và chuyển `EXPIRED` các mục `WAITING` đã qua giờ.
+  - Xác nhận sau hạn → `409 WAITLIST_OFFER_EXPIRED`. Job `WaitlistExpiryJob` (`app.waitlist.expiry-cron`) tự hết hạn lời mời quá hạn, nhả slot rồi mời người phù hợp kế tiếp (`EXT-06`) và chuyển `EXPIRED` các mục `WAITING` đã qua giờ. Lời mời cần tạm ứng mà không được thanh toán (`HoldExpiryJob`) hoặc bị bệnh nhân từ chối cũng chuyển sang người kế tiếp.
 - **Thông báo ưu tiên (`NOTI-02`):** Gửi đồng thời qua `IN_APP` và `EMAIL` thông qua `NotificationDispatcher` với `type = WAITLIST_OFFER` và `deduplicationKey = "<CHANNEL>:WAITLIST_OFFER:waitlist:<waitlistId>:offer:<appointmentId>"`. Khi SMTP lỗi, `IN_APP` vẫn giao thành công còn `EMAIL` ghi `FAILED` để `WaitlistOfferRetryJob` (`app.notification.waitlist-retry-cron`) hoặc RabbitMQ (`notification.waitlist-offer.queue`) thử lại mà không bao giờ gửi trùng.
 
 ## Endpoint

@@ -25,7 +25,7 @@ Progress trả contractId, contractCode, registered, scheduled, completed, notEx
 - completed: có ít nhất một lượt khám `medical_visits.status=COMPLETED`, đọc qua ExaminationReportingService. Không suy ra từ trạng thái lịch hẹn; nhiều lượt hoàn tất chỉ tính một người.
 - notExamined = registered - completed, gồm người chưa xếp lịch, đang khám, hủy hoặc no-show.
 - contractValue: tổng agreed_price của các ghi danh ENROLLED, tính từng gói đã đăng ký. Đây là giá trị dịch vụ đã ghi danh, không phải hạn mức tối đa hợp đồng.
-- invoicedAmount: tổng hóa đơn COMPANY đã ISSUED, gồm điều chỉnh, bỏ DRAFT/VOID; đọc qua PaymentReportingService. Đây là phần đã xuất hóa đơn, không phải tiền đã thu.
+- invoicedAmount: tổng hóa đơn COMPANY đã ISSUED, gồm điều chỉnh, bỏ DRAFT/VOID; đọc qua PaymentReportingService. Đây là phần đã xuất hóa đơn, không phải tiền đã thu. Hóa đơn COMPANY được tạo và phát hành khi đóng hồ sơ khám của lịch theo hợp đồng, bằng giá gói đã thỏa thuận; phí phát sinh do bệnh nhân trả. Lượt đã đóng trước khi có quy tắc này không được lập bù.
 - Đọc tiến độ không yêu cầu hợp đồng còn ACTIVE và không cập nhật dữ liệu. Hết thời hạn không làm mất số liệu.
 
 Danh sách members trả patientId (UUID), employeeCode, fullName, scheduled, completed và meta phân trang. Sắp cố định theo mã nhân viên rồi ID; không nhận sort tùy ý. Không trả chẩn đoán, kết quả hoặc đơn thuốc cho HR.
@@ -71,7 +71,7 @@ Sơn/Phong có thể thay adapter bằng ReportProvider trong module của mình
 - fromDate/toDate là ngày Việt Nam, gồm hai đầu. Mặc định hôm nay và 29 ngày trước đó; chỉ truyền toDate thì mặc định 30 ngày kết thúc tại toDate. Tuần bắt đầu thứ Hai.
 - Timestamp dùng khoảng `[00:00 ngày đầu UTC+7, 00:00 ngày sau ngày cuối UTC+7)`. Đảo ngày, trên 366 ngày, ID không dương hoặc bộ lọc không áp dụng nhận 400 VALIDATION_ERROR.
 - REP_01 cộng thời lượng lịch, gồm no-show và HELD chưa hết hạn, bỏ CANCELLED/EXPIRED; sức chứa là tổng phút ô AVAILABLE trong ca chưa hủy. Sức chứa 0 trả tỷ lệ 0. Lượt 20 và 30 phút có trọng số tương ứng.
-- REP_02 đếm lượt đặt trong kỳ, bỏ lịch hủy/hết hạn. Tiền thực thu phân bổ theo tỷ lệ phí gốc/phát sinh chưa void trên từng hóa đơn. Làm tròn phát sinh 2 số lẻ, còn lại thuộc phí gốc để tổng khớp tiền thu. Chưa có dòng phí thì toàn bộ thuộc phí gốc.
+- REP_02 đếm lượt đặt trong kỳ, bỏ lịch hủy/hết hạn. Tiền thực thu phân bổ theo tỷ lệ phí gốc/phát sinh chưa void trên từng hóa đơn. Làm tròn phát sinh 2 số lẻ, còn lại thuộc phí gốc để tổng khớp tiền thu. Chưa có dòng phí thì toàn bộ thuộc phí gốc. Phần tổng có thêm `packagePercent`, `servicePercent`, `additionalPercent`: tỷ trọng trên doanh thu thuần của gói khám, dịch vụ đặt lẻ và dịch vụ phát sinh (cộng lại đúng 100); doanh thu thuần từ 0 trở xuống thì cả ba bằng 0.
 - REP_03 hủy trễ theo lịch sử LATE_CANCELLED. No-show theo vi phạm chưa thu hồi trong kỳ; danh sách còn gồm người đang hạn chế tại thời điểm xem, kể cả vi phạm trước kỳ. Tổng no-show chỉ trong kỳ; tổng đang hạn chế đếm DISTINCT bệnh nhân.
 - REP_04 là snapshot hiện tại, không lọc ngày hết hạn theo khoảng ngày. Dùng chính hàm PAT-05: bỏ REVOKED, hết hạn tại now là EXPIRED, còn hạn tối đa 30 ngày là EXPIRING_SOON. Giữ quy tắc 30 ngày của PAT-05, không tự đổi thành tháng lịch.
 - REP_05 chỉ đếm người hoàn tất khám trong khoảng ngày; tiến độ chi tiết CORP-04 là toàn lịch sử. Hợp đồng hết hạn vẫn báo cáo.
