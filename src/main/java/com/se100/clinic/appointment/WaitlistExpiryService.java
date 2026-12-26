@@ -1,5 +1,6 @@
 package com.se100.clinic.appointment;
 
+import com.se100.clinic.appointment.AppointmentSlotReleased.ReleaseCause;
 import com.se100.clinic.appointment.AppointmentWaitlistRepository.OverdueOffer;
 import com.se100.clinic.appointment.enums.AppointmentAction;
 import com.se100.clinic.appointment.enums.AppointmentActor;
@@ -11,6 +12,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -18,8 +20,8 @@ import org.springframework.transaction.annotation.Transactional;
  * Releases slots of expired waitlist offers (when no deposit payment is in flight) and expires
  * stale WAITING entries whose requested time window has passed.
  *
- * <p>Does not automatically cascade to the next waiting patient upon expiry (EXT-06 belongs to
- * Sprint 5); the slot simply returns to the open pool.
+ * <p>Each expired offer publishes {@link AppointmentSlotReleased}, which invites the next eligible
+ * waiting patient (EXT-06).
  */
 @Service
 @RequiredArgsConstructor
@@ -30,6 +32,7 @@ class WaitlistExpiryService {
   private final AppointmentReservationService reservations;
   private final ScheduleService schedules;
   private final EntityManager entityManager;
+  private final ApplicationEventPublisher events;
   private final Clock clock;
 
   @Transactional(readOnly = true)
@@ -81,6 +84,13 @@ class WaitlistExpiryService {
     reservations.release(appointment.getId());
     entry.setStatus(WaitlistStatus.EXPIRED);
     entityManager.flush();
+    events.publishEvent(
+        new AppointmentSlotReleased(
+            appointment.getId(),
+            appointment.getScheduleId(),
+            appointment.getStartAt(),
+            appointment.getEndAt(),
+            ReleaseCause.EXPIRED));
     return true;
   }
 

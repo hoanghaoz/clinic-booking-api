@@ -270,19 +270,14 @@ class AppointmentManagementService {
     if (request.action() == Action.CONFIRM) {
       waitlists.transitionOfferedByAppointmentId(current.getId(), WaitlistStatus.BOOKED, now);
     } else if (request.action() == Action.CANCEL) {
-      boolean wasWaitlistOffer =
-          waitlists.transitionOfferedByAppointmentId(current.getId(), WaitlistStatus.CANCELLED, now)
-              > 0;
+      waitlists.transitionOfferedByAppointmentId(current.getId(), WaitlistStatus.CANCELLED, now);
       // The clinic returns the whole deposit whatever the policy says about the patient.
       int refundPercent = byClinic ? 100 : late ? 0 : queries.refundPercent(current.getId());
       events.publishEvent(
           new AppointmentCancelled(current.getId(), history.getId(), byClinic, refundPercent));
-      // Do not auto-cascade when declining a waitlist HELD offer (EXT-06 belongs to Sprint 5).
-      if (!wasWaitlistOffer) {
-        events.publishEvent(
-            new AppointmentSlotReleased(
-                current.getId(), oldSchedule, oldStartAt, oldEndAt, ReleaseCause.CANCELLED));
-      }
+      events.publishEvent(
+          new AppointmentSlotReleased(
+              current.getId(), oldSchedule, oldStartAt, oldEndAt, ReleaseCause.CANCELLED));
     } else if (request.action() == Action.RESCHEDULE) {
       events.publishEvent(
           new AppointmentSlotReleased(

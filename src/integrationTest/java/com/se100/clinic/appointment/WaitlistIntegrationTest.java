@@ -61,11 +61,16 @@ class WaitlistIntegrationTest extends AbstractIntegrationTest {
   @Autowired private JwtTokenService jwt;
   @Autowired private ScheduleService schedules;
   @Autowired private WaitlistExpiryJob expiryJob;
+  @Autowired private HoldExpiryJob holdExpiryJob;
   @Autowired private WaitlistNotificationService notificationService;
 
   @MockitoBean private MailService mailService;
 
   private record PatientAccount(long patientId, long userId, String token) {}
+
+  /** A full shift where the first of two waiting patients has just been offered the only slot. */
+  private record OfferedQueue(
+      PatientAccount first, UUID firstEntry, PatientAccount second, UUID secondEntry) {}
 
   @BeforeEach
   void resetMailMock() {
@@ -673,6 +678,108 @@ class WaitlistIntegrationTest extends AbstractIntegrationTest {
                 "packagePublicId", packageId,
                 "packageVersion", "v1.0"));
     assertThat(rebook.getStatusCode().value()).isEqualTo(201);
+  }
+
+  /** EXT-06: an offer without deposit that is not confirmed in time passes to the next patient. */
+  @Test
+  void expiredOffer_shouldInviteNextWaitingPatient() {
+    OfferedQueue queue = offerToFirstOfTwoWaiters();
+    jdbc.update(
+        "update appointment_waitlists set offer_expires_at = now() - interval '1 minute'"
+            + " where public_id = ?",
+        queue.firstEntry());
+
+    expiryJob.expireWaitlistEntries();
+
+    assertOfferPassedOn(queue, "EXPIRED");
+  }
+
+  /** EXT-06: the same applies when the offer waited for a deposit that never arrived. */
+  @Test
+  void expiredDepositOffer_shouldInviteNextWaitingPatient() {
+    OfferedQueue queue = offerToFirstOfTwoWaiters();
+    jdbc.update(
+        """
+        update appointments set deposit_required = 100000,
+          hold_expires_at = now() - interval '1 hour'
+        where id = (select offered_appointment_id from appointment_waitlists where public_id = ?)
+        """,
+        queue.firstEntry());
+
+    holdExpiryJob.expireUnpaidHolds();
+
+    assertOfferPassedOn(queue, "EXPIRED");
+  }
+
+  @Test
+  void declinedOffer_shouldInviteNextWaitingPatient() {
+    OfferedQueue queue = offerToFirstOfTwoWaiters();
+
+    var decline =
+        call(
+            HttpMethod.DELETE,
+            WAITLISTS + "/me/" + queue.firstEntry(),
+            queue.first().token(),
+            null);
+    assertThat(decline.getStatusCode().value()).isEqualTo(204);
+
+    assertOfferPassedOn(queue, "CANCELLED");
+  }
+
+  @Test
+  void cancelledHeldAppointment_shouldInviteNextWaitingPatient() {
+    OfferedQueue queue = offerToFirstOfTwoWaiters();
+    Object held =
+        data(get(WAITLISTS + "/me/" + queue.firstEntry(), queue.first().token()))
+            .get("offeredAppointmentPublicId");
+
+    var cancel =
+        patch(
+            APPOINTMENTS + "/me/" + held,
+            queue.first().token(),
+            Map.of("action", "CANCEL", "reason", "Không đi được"));
+    assertThat(cancel.getStatusCode().value()).isEqualTo(200);
+
+    assertOfferPassedOn(queue, "CANCELLED");
+  }
+
+  private OfferedQueue offerToFirstOfTwoWaiters() {
+    var data = ScheduleTestData.create(jdbc);
+    ScheduleResponse schedule = morning(data, data.workDate(), 1, 1);
+    UUID service = insertService(20);
+    PatientAccount holder = patientAccount("PERSONAL");
+    PatientAccount first = patientAccount("PERSONAL");
+    PatientAccount second = patientAccount("PERSONAL");
+
+    UUID booked = bookService(holder.token(), schedule, schedule.startAt(), service);
+    UUID firstEntry = joinWaitlist(first, schedule, service);
+    UUID secondEntry = joinWaitlist(second, schedule, service);
+    var cancel =
+        patch(
+            APPOINTMENTS + "/me/" + booked,
+            holder.token(),
+            Map.of("action", "CANCEL", "reason", "Hủy"));
+    assertThat(cancel.getStatusCode().value()).isEqualTo(200);
+    assertThat(entryStatus(first, firstEntry)).isEqualTo("OFFERED");
+    assertThat(entryStatus(second, secondEntry)).isEqualTo("WAITING");
+    return new OfferedQueue(first, firstEntry, second, secondEntry);
+  }
+
+  private void assertOfferPassedOn(OfferedQueue queue, String firstStatus) {
+    assertThat(entryStatus(queue.first(), queue.firstEntry())).isEqualTo(firstStatus);
+    assertThat(entryStatus(queue.second(), queue.secondEntry())).isEqualTo("OFFERED");
+  }
+
+  private UUID joinWaitlist(PatientAccount patient, ScheduleResponse schedule, UUID service) {
+    var response =
+        post(
+            WAITLISTS, patient.token(), waitlistRequest(schedule, null, null, null, null, service));
+    assertThat(response.getStatusCode().value()).isEqualTo(201);
+    return UUID.fromString((String) data(response).get("publicId"));
+  }
+
+  private Object entryStatus(PatientAccount patient, UUID entry) {
+    return data(get(WAITLISTS + "/me/" + entry, patient.token())).get("status");
   }
 
   private UUID insertPackage(long specialtyId, int durationMinutes) {
