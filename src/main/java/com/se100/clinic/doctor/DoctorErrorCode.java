@@ -13,6 +13,8 @@ enum DoctorErrorCode implements ErrorCode {
   DOCTOR_USER_NOT_DOCTOR(HttpStatus.BAD_REQUEST),
   /** The account already has a doctor profile (one account = at most one doctor). */
   DOCTOR_USER_ALREADY_LINKED(HttpStatus.CONFLICT),
+  /** The account has a doctor profile, so it cannot stop being a DOCTOR. */
+  DOCTOR_ACCOUNT_IN_USE(HttpStatus.CONFLICT),
   /** A specialty cannot be removed while work schedules still use it for this doctor. */
   DOCTOR_SPECIALTY_IN_USE(HttpStatus.CONFLICT),
   /** The doctor is NOT_WORKING, so cannot be given new assignments. */

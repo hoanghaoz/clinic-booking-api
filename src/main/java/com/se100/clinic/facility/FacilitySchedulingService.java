@@ -3,6 +3,7 @@ package com.se100.clinic.facility;
 import com.se100.clinic.facility.enums.FacilityStatus;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -33,6 +34,26 @@ public class FacilitySchedulingService {
   @Transactional(readOnly = true)
   public String clinicName(Long clinicId) {
     return entityManager.find(Clinic.class, clinicId).getName();
+  }
+
+  /** The clinics with these public ids; an unknown one is simply missing from the answer. */
+  @Transactional(readOnly = true)
+  public List<BookingClinic> clinicsByPublicIds(Collection<UUID> publicIds) {
+    return publicIds.isEmpty() ? List.of() : clinicsWhere("c.publicId in :keys", publicIds);
+  }
+
+  @Transactional(readOnly = true)
+  public List<BookingClinic> clinicsByIds(Collection<Long> ids) {
+    return ids.isEmpty() ? List.of() : clinicsWhere("c.id in :keys", ids);
+  }
+
+  private List<BookingClinic> clinicsWhere(String condition, Collection<?> keys) {
+    return entityManager
+        .createQuery("select c from Clinic c where " + condition + " order by c.name", Clinic.class)
+        .setParameter("keys", keys)
+        .getResultStream()
+        .map(c -> new BookingClinic(c.getId(), c.getPublicId(), c.getName(), c.getAddress()))
+        .toList();
   }
 
   /** Serializes a new assignment with an administrator closing its clinic or room. */
