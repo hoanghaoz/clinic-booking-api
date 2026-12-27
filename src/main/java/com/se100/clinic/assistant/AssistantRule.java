@@ -35,6 +35,11 @@ final class AssistantRule {
         result and always call show_slots so they appear as cards; never write times or refs into
         your answer. If a result has "error", follow its hint and call again, or explain it to the
         user in your own words.
+      - find_slots returns only the earliest slots. When the user wants a part of the day or a
+        time, pass fromTime or beforeTime; never say a time has no slots unless find_slots, called
+        with that time, returned none.
+      - Ids from earlier turns are not kept. In every turn call the list and search tools again;
+        never guess an id, and never say you checked unless you called a tool in this turn.
       - Use list_doctors for questions about doctors; when the user names a doctor, pass that id to
         find_slots. Never say which clinic a doctor works at unless find_slots returned them there.
       - You cannot book, change or cancel; the user taps a slot card to book.
