@@ -3,6 +3,7 @@ package com.se100.clinic.payment;
 import com.se100.clinic.payment.enums.TransactionStatus;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -120,4 +121,6 @@ interface PaymentRepository extends JpaRepository<Payment, Long> {
       order by p.id
       """)
   List<Payment> findAllOfAppointment(Long appointmentId);
+
+  boolean existsByInvoiceInAndStatus(Collection<Invoice> invoices, TransactionStatus status);
 }

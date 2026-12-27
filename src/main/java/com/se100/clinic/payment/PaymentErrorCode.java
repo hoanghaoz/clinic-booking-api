@@ -15,7 +15,9 @@ enum PaymentErrorCode implements ErrorCode {
   NOTHING_TO_COLLECT(HttpStatus.CONFLICT),
   AMOUNT_MISMATCH(HttpStatus.CONFLICT),
   REFUND_NOT_FOUND(HttpStatus.NOT_FOUND),
-  REFUND_NOT_CONFIRMABLE(HttpStatus.CONFLICT);
+  REFUND_NOT_CONFIRMABLE(HttpStatus.CONFLICT),
+  INVOICE_NOT_FOUND(HttpStatus.NOT_FOUND),
+  INVOICE_ALREADY_PAID(HttpStatus.CONFLICT);
 
   private final HttpStatus status;
 
