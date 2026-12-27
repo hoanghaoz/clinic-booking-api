@@ -165,6 +165,16 @@ public class AppointmentDepositService {
             appointment.getId());
   }
 
+  /** What a visit costs the patient and who the patient is. */
+  @Transactional(readOnly = true)
+  public VisitCharge chargeOf(Long appointmentId) {
+    Appointment appointment =
+        appointments
+            .findById(appointmentId)
+            .orElseThrow(AppointmentDepositService::appointmentNotFound);
+    return new VisitCharge(patientPrice(appointment), appointment.getPatientId());
+  }
+
   /** The public id of an appointment, empty when it is not this patient's. */
   @Transactional(readOnly = true)
   public Optional<UUID> publicIdForPatient(Long appointmentId, Long patientId) {
@@ -204,6 +214,11 @@ public class AppointmentDepositService {
   }
 
   public record CorporatePrice(Long contractMemberId, BigDecimal price) {}
+
+  /**
+   * @param price what the patient pays for the visit, 0 under a corporate contract
+   */
+  public record VisitCharge(BigDecimal price, Long patientId) {}
 
   /**
    * Finds the appointment a patient names by its code, for staff at the desk. The code is matched

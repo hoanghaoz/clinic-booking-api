@@ -1,5 +1,8 @@
 package com.se100.clinic.payment;
 
+import com.se100.clinic.appointment.AppointmentDepositService;
+import com.se100.clinic.appointment.AppointmentDepositService.VisitCharge;
+import com.se100.clinic.patient.PatientBookingService;
 import com.se100.clinic.payment.enums.InvoiceStatus;
 import java.time.Clock;
 import java.util.List;
@@ -17,7 +20,24 @@ import org.springframework.transaction.annotation.Transactional;
 public class InvoiceIssueService {
 
   private final InvoiceRepository invoices;
+  private final PatientInvoices patientInvoices;
+  private final AppointmentDepositService appointments;
+  private final PatientBookingService patients;
   private final Clock clock;
+
+  /**
+   * Issues the invoices of a visit that is being closed. The patient's invoice is created, or given
+   * the price of the visit, first: a visit that took no deposit has no invoice yet.
+   */
+  @Transactional
+  public void issueForVisit(Long appointmentId) {
+    VisitCharge charge = appointments.chargeOf(appointmentId);
+    if (charge.price().signum() > 0) {
+      patientInvoices.ensureFor(
+          appointmentId, charge.price(), () -> patients.fullName(charge.patientId()));
+    }
+    issueAll(appointmentId);
+  }
 
   /**
    * Issues every draft invoice of the appointment, the invoice of the visit before its adjustments.

@@ -9,10 +9,6 @@ import com.se100.clinic.payment.PaymentDtos.RefundView;
 import com.se100.clinic.payment.PaymentDtos.ReturnView;
 import com.se100.clinic.payment.PaymentDtos.StartedPayment;
 import com.se100.clinic.payment.PaymentDtos.StartedTransfer;
-import com.se100.clinic.payment.enums.InvoiceItemType;
-import com.se100.clinic.payment.enums.InvoiceKind;
-import com.se100.clinic.payment.enums.InvoicePayer;
-import com.se100.clinic.payment.enums.InvoiceStatus;
 import com.se100.clinic.payment.enums.PaymentKind;
 import com.se100.clinic.payment.enums.PaymentMethod;
 import com.se100.clinic.shared.error.BusinessException;
@@ -54,8 +50,7 @@ class PaymentService {
   private final SepayQr qr;
   private final AppointmentDepositService deposits;
   private final PatientBookingService patients;
-  private final InvoiceRepository invoices;
-  private final InvoiceItemRepository invoiceItems;
+  private final PatientInvoices patientInvoices;
   private final PaymentRepository payments;
   private final RefundRepository refunds;
   private final Clock clock;
@@ -138,7 +133,11 @@ class PaymentService {
       OpenDeposit open, String provider, PaymentMethod method, String reference) {
     Payment payment = new Payment();
     payment.setReceiptCode("PT-" + reference);
-    payment.setInvoice(openInvoice(open.request(), open.patientId()));
+    payment.setInvoice(
+        patientInvoices.ensureFor(
+            open.request().appointmentId(),
+            open.request().price(),
+            () -> patients.fullName(open.patientId())));
     payment.setKind(PaymentKind.DEPOSIT);
     payment.setMethod(method);
     payment.setAmount(open.due());
@@ -201,38 +200,6 @@ class PaymentService {
     return new BusinessException(
         PaymentErrorCode.PAYMENT_GATEWAY_NOT_CONFIGURED,
         "Thanh toán trực tuyến chưa được cấu hình");
-  }
-
-  /** One patient invoice per appointment: the caller's lock on the appointment keeps it so. */
-  private Invoice openInvoice(DepositRequest deposit, Long patientId) {
-    return invoices
-        .findFirstByAppointmentIdAndPayerAndKindAndStatusNotOrderById(
-            deposit.appointmentId(), InvoicePayer.PATIENT, InvoiceKind.STANDARD, InvoiceStatus.VOID)
-        .orElseGet(() -> createInvoice(deposit, patientId));
-  }
-
-  private Invoice createInvoice(DepositRequest deposit, Long patientId) {
-    Invoice invoice = new Invoice();
-    invoice.setCode("HD-" + randomReference());
-    invoice.setAppointmentId(deposit.appointmentId());
-    invoice.setBuyerNameSnapshot(patients.fullName(patientId));
-    invoice.setSubtotal(deposit.price());
-    invoice.setTotalAmount(deposit.price());
-    invoices.save(invoice);
-    // A contract visit is billed to the company; the patient's invoice only holds the deposit.
-    if (deposit.price().signum() == 0) {
-      return invoice;
-    }
-
-    InvoiceItem fee = new InvoiceItem();
-    fee.setInvoice(invoice);
-    fee.setType(InvoiceItemType.BASE_FEE);
-    fee.setChargeKey("APPOINTMENT:" + deposit.appointmentId());
-    fee.setDescriptionSnapshot("Phí khám theo lịch hẹn");
-    fee.setUnitPrice(deposit.price());
-    fee.setLineTotal(deposit.price());
-    invoiceItems.save(fee);
-    return invoice;
   }
 
   private Long patientId(Long userId) {
