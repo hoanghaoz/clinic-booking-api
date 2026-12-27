@@ -77,6 +77,7 @@ public class CompanyProgressService implements ReportProvider {
             members.size() - done,
             repository.value(contract.getId()),
             payments.invoicedForContract(contract.getId()),
+            payments.paidForContract(contract.getId()),
             clock.instant()),
         members);
   }
@@ -116,7 +117,9 @@ public class CompanyProgressService implements ReportProvider {
               "contractValue",
               p.contractValue(),
               "invoicedAmount",
-              p.invoicedAmount()));
+              p.invoicedAmount(),
+              "paidAmount",
+              p.paidAmount()));
     }
     var columns =
         List.of(
@@ -127,7 +130,8 @@ public class CompanyProgressService implements ReportProvider {
             number("completed", "Đã khám"),
             number("notExamined", "Chưa khám"),
             money("contractValue", "Giá trị đăng ký"),
-            money("invoicedAmount", "Đã xuất hóa đơn"));
+            money("invoicedAmount", "Đã xuất hóa đơn"),
+            money("paidAmount", "Đã trả"));
     return new Report(
         code,
         "Số nhân viên đã khám theo hợp đồng",

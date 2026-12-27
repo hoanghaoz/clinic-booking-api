@@ -114,4 +114,11 @@ class Refund {
       updatable = false,
       columnDefinition = "timestamptz")
   private Instant createdAt;
+
+  /**
+   * Whether staff may say they returned this money: no job sends it, only VNPAY refunds are sent.
+   */
+  boolean awaitsHandBack() {
+    return status == TransactionStatus.PENDING && !PaymentService.PROVIDER.equals(provider);
+  }
 }

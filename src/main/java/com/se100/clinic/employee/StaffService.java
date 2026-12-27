@@ -25,6 +25,12 @@ public class StaffService {
     return staffRepository.findByUserIdAndStatus(userId, EmployeeStatus.WORKING).map(Staff::getId);
   }
 
+  /** The name of a staff member, for documents that say who did something. */
+  @Transactional(readOnly = true)
+  public Optional<String> nameOf(Long staffId) {
+    return staffRepository.findById(staffId).map(Staff::getName);
+  }
+
   /**
    * The id of the staff member behind a login account, given the account's public id (the subject
    * of its token). Present only while the account is active and the staff member is WORKING and

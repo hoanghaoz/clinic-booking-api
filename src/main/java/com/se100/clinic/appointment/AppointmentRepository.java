@@ -90,4 +90,8 @@ interface AppointmentRepository extends JpaRepository<Appointment, Long> {
   Optional<Appointment> findByPublicIdAndPatientId(UUID publicId, Long patientId);
 
   Optional<Appointment> findByQrTokenHash(String qrTokenHash);
+
+  /** The id alone, so the caller can lock the row before loading it. */
+  @Query("select a.id from Appointment a where a.code = :code")
+  Optional<Long> findIdByCode(String code);
 }

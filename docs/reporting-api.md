@@ -18,7 +18,7 @@ Response có `Cache-Control: no-store`. JSON dùng ApiResult; lỗi dùng Proble
 
 ## CORP-04
 
-Progress trả contractId, contractCode, registered, scheduled, completed, notExamined, contractValue, invoicedAmount, generatedAt.
+Progress trả contractId, contractCode, registered, scheduled, completed, notExamined, contractValue, invoicedAmount, paidAmount, generatedAt.
 
 - registered: số bệnh nhân khác nhau có ghi danh ENROLLED trong hợp đồng. Một người đăng ký nhiều gói vẫn chỉ tính một người.
 - scheduled: có ít nhất một lịch HELD/CONFIRMED/CHECKED_IN/COMPLETED. Người chỉ có lịch CANCELLED/EXPIRED/NO_SHOW không được tính.
@@ -26,6 +26,7 @@ Progress trả contractId, contractCode, registered, scheduled, completed, notEx
 - notExamined = registered - completed, gồm người chưa xếp lịch, đang khám, hủy hoặc no-show.
 - contractValue: tổng agreed_price của các ghi danh ENROLLED, tính từng gói đã đăng ký. Đây là giá trị dịch vụ đã ghi danh, không phải hạn mức tối đa hợp đồng.
 - invoicedAmount: tổng hóa đơn COMPANY đã ISSUED, gồm điều chỉnh, bỏ DRAFT/VOID; đọc qua PaymentReportingService. Đây là phần đã xuất hóa đơn, không phải tiền đã thu. Hóa đơn COMPANY được tạo và phát hành khi đóng hồ sơ khám của lịch theo hợp đồng, bằng giá gói đã thỏa thuận; phí phát sinh do bệnh nhân trả. Lượt đã đóng trước khi có quy tắc này không được lập bù.
+- paidAmount: tổng các khoản đã thu trên hóa đơn COMPANY của hợp đồng (ADMIN ghi nhận qua `POST /companies/{companyId}/contracts/{contractId}/payments`).
 - Đọc tiến độ không yêu cầu hợp đồng còn ACTIVE và không cập nhật dữ liệu. Hết thời hạn không làm mất số liệu.
 
 Danh sách members trả patientId (UUID), employeeCode, fullName, scheduled, completed và meta phân trang. Sắp cố định theo mã nhân viên rồi ID; không nhận sort tùy ý. Không trả chẩn đoán, kết quả hoặc đơn thuốc cho HR.

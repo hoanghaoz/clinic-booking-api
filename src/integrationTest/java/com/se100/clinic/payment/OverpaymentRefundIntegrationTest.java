@@ -25,9 +25,6 @@ class OverpaymentRefundIntegrationTest extends AbstractPaymentIntegrationTest {
 
   @Autowired private OverpaymentRefundService overpayments;
 
-  /** A desk staff member assigned to the clinic of the booking, with their account's public id. */
-  private record Desk(long staffId, UUID account, String token) {}
-
   @Test
   void refundOverpayment_shouldQueueVnpayFirstAndHandBackTheRestAtTheDesk() {
     Booked booked = book(100000);
@@ -174,6 +171,47 @@ class OverpaymentRefundIntegrationTest extends AbstractPaymentIntegrationTest {
   }
 
   @Test
+  void settlement_shouldNotCountWhatTheCompanyPaidAsThePatientsMoney() {
+    Booked booked = book(100000);
+    complete(booked);
+    long company = cashPayment(booked.id(), "500000");
+    jdbc.update(
+        "update invoices set payer = 'COMPANY' where id = (select invoice_id from payments"
+            + " where id = ?)",
+        company);
+    cashPayment(booked.id(), "100000");
+    Desk desk = deskAt(clinicOf(booked));
+
+    var settlement = overpayments.settlementOf(codeOf(booked), desk.account());
+
+    assertThat(settlement.collected()).isEqualByComparingTo("100000");
+    assertThat(settlement.outcome()).isEqualTo(Outcome.SETTLED);
+    assertThatThrownBy(() -> overpayments.refundOverpayment(codeOf(booked), desk.account()))
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            e -> assertThat(e.getErrorCode()).isEqualTo(PaymentErrorCode.NO_OVERPAYMENT));
+    assertThat(refundTotal(booked.id())).isEqualByComparingTo("0");
+  }
+
+  @Test
+  void refundOverpayment_shouldNeverTakeFromTheCompanysPayment() {
+    Booked booked = book(100000);
+    complete(booked);
+    long company = cashPayment(booked.id(), "500000");
+    jdbc.update(
+        "update invoices set payer = 'COMPANY' where id = (select invoice_id from payments"
+            + " where id = ?)",
+        company);
+    long patient = cashPayment(booked.id(), "130000");
+    Desk desk = deskAt(clinicOf(booked));
+
+    overpayments.refundOverpayment(codeOf(booked), desk.account());
+
+    assertThat(refundedOf(company)).isEqualByComparingTo("0");
+    assertThat(refundedOf(patient)).isEqualByComparingTo("30000");
+  }
+
+  @Test
   void refund_shouldWorkOverHttpForDeskStaffOnly() {
     Booked booked = book(100000);
     complete(booked);
@@ -196,50 +234,8 @@ class OverpaymentRefundIntegrationTest extends AbstractPaymentIntegrationTest {
     assertThat(again.getBody().get("code")).isEqualTo("NO_OVERPAYMENT");
   }
 
-  private String codeOf(Booked booked) {
-    return jdbc.queryForObject(
-        "select code from appointments where id = ?", String.class, booked.id());
-  }
-
-  private long clinicOf(Booked booked) {
-    return jdbc.queryForObject(
-        """
-        select r.clinic_id from appointments a
-          join doctor_schedules s on s.id = a.schedule_id join rooms r on r.id = s.room_id
-        where a.id = ?
-        """,
-        Long.class,
-        booked.id());
-  }
-
-  private long otherClinic() {
-    return jdbc.queryForObject(
-        """
-        insert into clinics (public_id, code, name, address, phone_number, status)
-        values (?, ?, 'Other clinic', 'Other address', '0900000001', 'OPENING') returning id
-        """,
-        Long.class,
-        UUID.randomUUID(),
-        "OC_" + UUID.randomUUID().toString().substring(0, 12));
-  }
-
   private void complete(Booked booked) {
     jdbc.update("update appointments set status = 'COMPLETED' where id = ?", booked.id());
-  }
-
-  private Desk deskAt(long clinic) {
-    long user = user("MEDICAL_STAFF");
-    long staff =
-        jdbc.queryForObject(
-            "insert into staffs (public_id, user_id, name, status)"
-                + " values (?, ?, 'Lễ tân', 'WORKING') returning id",
-            Long.class,
-            UUID.randomUUID(),
-            user);
-    jdbc.update("insert into clinic_staffs (clinic_id, staff_id) values (?, ?)", clinic, staff);
-    UUID account =
-        jdbc.queryForObject("select public_id from users where id = ?", UUID.class, user);
-    return new Desk(staff, account, tokenOf(user));
   }
 
   /** Money taken at the desk: no provider, so it can only be handed back there. */

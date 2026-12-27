@@ -3,8 +3,10 @@ package com.se100.clinic.payment;
 import com.se100.clinic.payment.enums.TransactionStatus;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -103,4 +105,27 @@ interface RefundRepository extends JpaRepository<Refund, Long> {
       order by r.id
       """)
   List<Refund> findAllOfAppointment(Long appointmentId);
+
+  /** A refund of this appointment, empty when the refund belongs to another one. */
+  @Query(
+      """
+      select r from Refund r join fetch r.payment p
+      where r.publicId = :publicId and p.invoice.appointmentId = :appointmentId
+      """)
+  Optional<Refund> findOfAppointment(UUID publicId, Long appointmentId);
+
+  /**
+   * Records money a staff member gave back. Returns 0 when the refund is no longer waiting for
+   * that, so two confirmations record it once.
+   */
+  @Modifying(flushAutomatically = true, clearAutomatically = true)
+  @Query(
+      """
+      update Refund r set r.status = 'SUCCEEDED', r.refundedAt = :at,
+        r.processedByStaffId = :staffId
+      where r.id = :id and r.status = 'PENDING' and (r.provider is null or r.provider <> 'VNPAY')
+      """)
+  int confirmHandedBack(Long id, Long staffId, Instant at);
+
+  boolean existsByPaymentIdAndStatusIn(Long paymentId, Collection<TransactionStatus> statuses);
 }

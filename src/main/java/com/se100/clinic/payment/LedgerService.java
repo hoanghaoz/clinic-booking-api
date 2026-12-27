@@ -7,11 +7,14 @@ import com.se100.clinic.payment.PaymentDtos.LedgerInvoice;
 import com.se100.clinic.payment.PaymentDtos.LedgerLine;
 import com.se100.clinic.payment.PaymentDtos.LedgerPayment;
 import com.se100.clinic.payment.PaymentDtos.LedgerRefund;
+import com.se100.clinic.payment.enums.TransactionStatus;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -24,6 +27,9 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @RequiredArgsConstructor
 class LedgerService {
+  static final Set<TransactionStatus> OPEN_REFUND =
+      Set.of(TransactionStatus.PENDING, TransactionStatus.SUCCEEDED);
+
   private final AppointmentDepositService appointments;
   private final DeskAccess desk;
   private final InvoiceRepository invoices;
@@ -54,6 +60,12 @@ class LedgerService {
                   item.getVoidedAt() != null));
     }
 
+    Set<Long> open =
+        refunds.findAllOfAppointment(appointmentId).stream()
+            .filter(r -> OPEN_REFUND.contains(r.getStatus()))
+            .map(r -> r.getPayment().getId())
+            .collect(Collectors.toSet());
+
     return new Ledger(
         all.stream()
             .map(
@@ -70,29 +82,37 @@ class LedgerService {
                         lines.getOrDefault(invoice.getId(), List.of())))
             .toList(),
         payments.findAllOfAppointment(appointmentId).stream()
-            .map(
-                payment ->
-                    new LedgerPayment(
-                        payment.getPublicId(),
-                        payment.getReceiptCode(),
-                        payment.getInvoice().getCode(),
-                        payment.getKind(),
-                        payment.getMethod(),
-                        payment.getAmount(),
-                        payment.getStatus(),
-                        payment.getPaidAt()))
+            .map(payment -> line(payment, open.contains(payment.getId())))
             .toList(),
-        refunds.findAllOfAppointment(appointmentId).stream()
-            .map(
-                refund ->
-                    new LedgerRefund(
-                        refund.getPublicId(),
-                        refund.getCode(),
-                        refund.getPayment().getReceiptCode(),
-                        refund.getReason(),
-                        refund.getAmount(),
-                        refund.getStatus(),
-                        refund.getRefundedAt()))
-            .toList());
+        refunds.findAllOfAppointment(appointmentId).stream().map(LedgerService::line).toList());
+  }
+
+  /**
+   * @param refunded whether a refund of it is waiting or done, which rules out cancelling it
+   */
+  static LedgerPayment line(Payment payment, boolean refunded) {
+    return new LedgerPayment(
+        payment.getPublicId(),
+        payment.getReceiptCode(),
+        payment.getInvoice().getCode(),
+        payment.getKind(),
+        payment.getMethod(),
+        payment.getAmount(),
+        payment.getStatus(),
+        payment.getPaidAt(),
+        payment.takenAtDesk() && payment.getStatus() == TransactionStatus.SUCCEEDED && !refunded,
+        payment.getCancelReason());
+  }
+
+  static LedgerRefund line(Refund refund) {
+    return new LedgerRefund(
+        refund.getPublicId(),
+        refund.getCode(),
+        refund.getPayment().getReceiptCode(),
+        refund.getReason(),
+        refund.getAmount(),
+        refund.getStatus(),
+        refund.getRefundedAt(),
+        refund.awaitsHandBack());
   }
 }

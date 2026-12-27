@@ -1,13 +1,16 @@
 package com.se100.clinic.payment;
 
 import com.se100.clinic.payment.enums.TransactionStatus;
+import jakarta.persistence.LockModeType;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 
@@ -96,9 +99,9 @@ interface PaymentRepository extends JpaRepository<Payment, Long> {
   BigDecimal receivedDeposit(Long appointmentId);
 
   /**
-   * The payments of an appointment that arrived, each with the refunds taken off it. Payments that
-   * went through VNPAY come first: their money goes back to the payer's account, the rest is handed
-   * back at the desk.
+   * The patient's payments of an appointment that arrived, each with the refunds taken off it.
+   * Payments that went through VNPAY come first: their money goes back to the payer's account, the
+   * rest is handed back at the desk.
    */
   @Query(
       """
@@ -107,6 +110,7 @@ interface PaymentRepository extends JpaRepository<Payment, Long> {
           where r.payment = p and r.status in ('PENDING', 'SUCCEEDED')))
       from Payment p
       where p.invoice.appointmentId = :appointmentId and p.status = 'SUCCEEDED'
+        and p.invoice.payer = com.se100.clinic.payment.enums.InvoicePayer.PATIENT
       order by case when p.provider = 'VNPAY' then 0 else 1 end, p.id
       """)
   List<RefundablePayment> receivedWithReturned(Long appointmentId);
@@ -119,4 +123,25 @@ interface PaymentRepository extends JpaRepository<Payment, Long> {
       order by p.id
       """)
   List<Payment> findAllOfAppointment(Long appointmentId);
+
+  boolean existsByInvoiceInAndStatus(Collection<Invoice> invoices, TransactionStatus status);
+
+  /**
+   * The payments one company transfer paid for a contract, locked so two cancellations cannot both
+   * count them.
+   */
+  @Lock(LockModeType.PESSIMISTIC_WRITE)
+  @Query(
+      """
+      select p from Payment p
+      where p.invoice.contractId = :contractId
+        and p.invoice.payer = com.se100.clinic.payment.enums.InvoicePayer.COMPANY
+        and p.providerReference = :bankReference and p.provider is null
+        and p.status = 'SUCCEEDED'
+      order by p.id
+      """)
+  List<Payment> lockTransfer(Long contractId, String bankReference);
+
+  boolean existsByInvoiceContractIdAndProviderReferenceAndProviderIsNullAndStatus(
+      Long contractId, String providerReference, TransactionStatus status);
 }

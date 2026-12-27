@@ -114,7 +114,7 @@ public class VisitClosingService {
     visits.save(visit);
     appointments.complete(visit.getAppointmentId());
     // From here the charges are fixed: a later change goes on an adjustment invoice.
-    invoiceIssuer.issueAll(visit.getAppointmentId());
+    invoiceIssuer.issueForVisit(visit.getAppointmentId());
     var where = reads.doctorClinic(visit.getId()).orElseThrow();
     events.publishEvent(
         new VisitCompleted(

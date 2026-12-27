@@ -172,8 +172,6 @@ class InvoiceAdjustmentIntegrationTest extends AbstractPaymentIntegrationTest {
         .isEqualTo(403);
   }
 
-  private record Desk(long staffId, UUID account, String token) {}
-
   /**
    * A real medical order of the appointment's visit: the invoice line points at it with a foreign
    * key, and its id is the charge key, so every call needs a fresh one.
@@ -299,47 +297,5 @@ class InvoiceAdjustmentIntegrationTest extends AbstractPaymentIntegrationTest {
         payment,
         new BigDecimal(amount),
         reference);
-  }
-
-  private String codeOf(Booked booked) {
-    return jdbc.queryForObject(
-        "select code from appointments where id = ?", String.class, booked.id());
-  }
-
-  private long clinicOf(Booked booked) {
-    return jdbc.queryForObject(
-        """
-        select r.clinic_id from appointments a
-          join doctor_schedules s on s.id = a.schedule_id join rooms r on r.id = s.room_id
-        where a.id = ?
-        """,
-        Long.class,
-        booked.id());
-  }
-
-  private long otherClinic() {
-    return jdbc.queryForObject(
-        """
-        insert into clinics (public_id, code, name, address, phone_number, status)
-        values (?, ?, 'Other clinic', 'Other address', '0900000001', 'OPENING') returning id
-        """,
-        Long.class,
-        UUID.randomUUID(),
-        "OC_" + UUID.randomUUID().toString().substring(0, 12));
-  }
-
-  private Desk deskAt(long clinic) {
-    long user = user("MEDICAL_STAFF");
-    long staff =
-        jdbc.queryForObject(
-            "insert into staffs (public_id, user_id, name, status)"
-                + " values (?, ?, 'Lễ tân', 'WORKING') returning id",
-            Long.class,
-            UUID.randomUUID(),
-            user);
-    jdbc.update("insert into clinic_staffs (clinic_id, staff_id) values (?, ?)", clinic, staff);
-    UUID account =
-        jdbc.queryForObject("select public_id from users where id = ?", UUID.class, user);
-    return new Desk(staff, account, tokenOf(user));
   }
 }
