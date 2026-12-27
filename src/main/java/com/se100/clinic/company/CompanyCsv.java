@@ -67,12 +67,16 @@ class CompanyCsv {
     if (text.startsWith("\uFEFF")) {
       text = text.substring(1);
     }
-    List<List<String>> records = parse(text);
+    return toRequest(parse(text));
+  }
+
+  /** Turns the header and rows of an employee list, from CSV or Excel, into a validated request. */
+  ImportRequest toRequest(List<List<String>> records) {
     if (records.isEmpty() || !records.getFirst().equals(HEADER)) {
-      throw error("file", "Header CSV phải đúng mẫu tải về");
+      throw error("file", "Dòng tiêu đề phải đúng mẫu tải về");
     }
     if (records.size() < 2) {
-      throw error("file", "CSV chưa có nhân viên");
+      throw error("file", "Tệp chưa có nhân viên");
     }
     List<EmployeeRow> employees = new ArrayList<>();
     List<FieldViolation> errors = new ArrayList<>();
@@ -112,7 +116,7 @@ class CompanyCsv {
     if (!errors.isEmpty()) {
       throw new BusinessException(
           CompanyErrorCode.CORPORATE_IMPORT_INVALID,
-          "CSV có dòng không hợp lệ; chưa ghi dữ liệu",
+          "Tệp có dòng không hợp lệ; chưa ghi dữ liệu",
           errors);
     }
     return new ImportRequest(employees);

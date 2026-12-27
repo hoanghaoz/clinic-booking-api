@@ -23,14 +23,17 @@ class AuthMailListener {
   private final OtpStore otpStore;
   private final MailService mailService;
   private final long ttlMinutes;
+  private final String webUrl;
 
   AuthMailListener(
       OtpStore otpStore,
       MailService mailService,
-      @Value("${app.security.otp.ttl:10m}") Duration ttl) {
+      @Value("${app.security.otp.ttl:10m}") Duration ttl,
+      @Value("${app.web.base-url}") String webUrl) {
     this.otpStore = otpStore;
     this.mailService = mailService;
     this.ttlMinutes = Math.max(1, ttl.toMinutes());
+    this.webUrl = webUrl;
   }
 
   /** No transaction is needed to publish this event (forgot password), hence the fallback. */
@@ -47,6 +50,27 @@ class AuthMailListener {
           event.purpose(),
           event.userId(),
           e.getClass().getSimpleName());
+    }
+  }
+
+  /** No code is sent: it would have expired by the time most people read this. */
+  @Async
+  @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+  public void invite(AccountInvited event) {
+    try {
+      mailService.send(
+          Mail.message(
+              event.email(),
+              "Tài khoản của bạn đã được tạo",
+              "Tên đăng nhập: "
+                  + event.username()
+                  + "\n\nĐể đặt mật khẩu, mở "
+                  + webUrl
+                  + "/forgot-password (mục Quên mật khẩu), nhập email này rồi làm theo mã được gửi"
+                  + " đến."));
+    } catch (RuntimeException e) {
+      // The address must stay out of logs.
+      log.warn("Could not send an account invitation: {}", e.getClass().getSimpleName());
     }
   }
 

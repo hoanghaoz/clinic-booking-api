@@ -8,6 +8,9 @@ Các response doanh nghiệp có `Cache-Control: no-store`.
 
 - ADMIN tạo/sửa doanh nghiệp, liên kết tài khoản HR, quản lý hợp đồng và gói. HR đăng ký tài
   khoản `COMPANY` qua API auth hiện có; ADMIN liên kết bằng username/email. Không tự tạo mật khẩu HR.
+  Sau khi ký hợp đồng, ADMIN cũng cấp được tài khoản HR bằng `POST K/hr-account` `{email}`: hệ thống
+  tạo (hoặc dùng lại) tài khoản `COMPANY`, liên kết luôn và gửi email hướng dẫn tự đặt mật khẩu;
+  `GET K/handover?userId=` xuất biên bản bàn giao PDF không ghi mật khẩu.
 - HR chỉ xem và thao tác doanh nghiệp có liên kết `company_users.is_active=true`. Bệnh nhân,
   bác sĩ, nhân viên y tế không có quyền sử dụng API doanh nghiệp. Không nhận userId/role từ body.
 - Chỉ doanh nghiệp ACTIVE và hợp đồng ACTIVE, đã đến ngày hiệu lực, chưa hết hạn được ghi danh/xếp lịch.
@@ -15,6 +18,10 @@ Các response doanh nghiệp có `Cache-Control: no-store`.
 - Hợp đồng đã ghi danh không sửa mã, thời hạn, ưu tiên; có thể đóng (COMPLETED/CANCELLED),
   không kích hoạt lại hợp đồng đã đóng có ghi danh. Gói đã thêm được sửa khi hợp đồng DRAFT
   và chưa ghi danh. Giá, tạm ứng và phiên bản được chốt trước khi ghi danh.
+- File `.xlsx` dùng cùng cột và cùng ràng buộc với CSV; ngày sinh nhận thêm `dd/MM/yyyy` và ô kiểu
+  ngày, ô số làm mất số 0 của điện thoại/giấy tờ bị từ chối.
+- Nạp lại danh sách cập nhật số điện thoại, email, địa chỉ của người đã từng có trong danh sách của
+  công ty và chưa có tài khoản riêng. Họ tên, ngày sinh, giới tính, giấy tờ không đổi.
 - CSV cố định UTF-8 (chấp nhận BOM), dấu phẩy, có header, tối đa 500 nhân viên/2 MiB.
   Hỗ trợ ô có dấu phẩy, xuống dòng, dấu nháy kép escape bằng `""`. Ngày ISO `yyyy-MM-dd`.
   Không có dòng mẫu chứa thông tin bệnh nhân thật. JSON nhập danh sách có cùng ràng buộc.
@@ -22,7 +29,7 @@ Các response doanh nghiệp có `Cache-Control: no-store`.
   `errors[].field` dạng `employees[0].patient.dateOfBirth` (index 0 tương ứng dòng CSV 2).
   Lỗi định dạng CSV được thu thập theo dòng; lỗi nghiệp vụ trả dòng đầu tiên không hợp lệ.
   Không trả lại giá trị giấy tờ/email sai trong thông báo lỗi.
-- Trùng giấy tờ (loại + nơi cấp + số chuẩn hóa) dùng lại hồ sơ, không ghi đè thông tin.
+- Trùng giấy tờ (loại + nơi cấp + số chuẩn hóa) dùng lại hồ sơ, không ghi đè thông tin định danh.
   Họ tên/ngày sinh/giới tính phải khớp. Hồ sơ mới không cần tài khoản và được cấp thẻ qua
   PatientService như luồng tại quầy. Số nhân viên và giấy tờ không được lặp trong một file.
 - Nộp lại cùng nhân viên/mã trả `unchanged`, không chiếm thêm hạn mức. Mã nhân viên trỏ sang
@@ -75,12 +82,14 @@ Prefix `C = /api/v1/companies/{companyId}`; `K = C/contracts/{contractId}`;
 |---|---|---|
 | GET/POST | `/api/v1/companies` | HR xem doanh nghiệp mình; ADMIN xem/tạo |
 | GET/PUT | `C` | Xem; ADMIN sửa và ngừng hoạt động |
-| PUT | `C/representatives` | ADMIN liên kết/ngừng HR: `{principal, active}` |
+| GET/PUT | `C/representatives` | ADMIN xem HR đã liên kết; liên kết/ngừng: `{principal, active}` |
+| POST | `K/hr-account` | ADMIN cấp tài khoản HR: `{email}` |
+| GET | `K/handover?userId=` | ADMIN tải biên bản bàn giao (PDF) |
 | GET/POST | `C/contracts` | Xem; ADMIN tạo hợp đồng |
 | GET/PUT | `K` | Xem; ADMIN sửa/đóng hợp đồng |
 | GET/POST | `K/packages` | Xem; ADMIN thêm gói |
 | GET/PUT | `P` | Xem; ADMIN sửa gói khi hợp đồng nháp |
-| GET | `/api/v1/companies/employee-import-template` | Tải header CSV |
+| GET | `/api/v1/companies/employee-import-template` | Tải mẫu CSV, hoặc Excel với `?format=xlsx` |
 | GET/POST | `P/members` | Xem (lọc `keyword` theo tên hoặc mã, `status`, `scheduled`) / nhập JSON |
 | POST | `P/members/import` | multipart/form-data, part `file` |
 | DELETE | `P/members/{memberId}` | Hủy ghi danh; 204 |

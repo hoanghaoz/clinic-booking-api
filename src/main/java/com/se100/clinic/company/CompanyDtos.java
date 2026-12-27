@@ -70,6 +70,22 @@ public final class CompanyDtos {
 
   public record RepresentativeResponse(String principal, boolean active) {}
 
+  @Schema(requiredProperties = {"email"})
+  public record HrAccountRequest(
+      @NotBlank(message = "Email không được để trống")
+          @Email(message = "Email không đúng định dạng")
+          @Size(max = 254, message = "Email tối đa 254 ký tự")
+          String email) {}
+
+  @Schema(requiredProperties = {"userId", "username", "email", "emailVerified", "active"})
+  public record HrAccount(
+      Long userId,
+      String username,
+      String email,
+      @Schema(description = "false: chưa đặt mật khẩu hoặc chưa xác minh email")
+          boolean emailVerified,
+      @Schema(description = "false: đã ngừng liên kết") boolean active) {}
+
   public record ContractRequest(
       @NotBlank @Size(max = 50) String code,
       @NotNull LocalDate startsOn,
@@ -133,7 +149,16 @@ public final class CompanyDtos {
   public record ImportRequest(
       @NotEmpty @Size(max = 500) List<@NotNull @Valid EmployeeRow> employees) {}
 
-  public record ImportResponse(int created, int unchanged, List<MemberResponse> members) {}
+  public record ImportResponse(
+      int created,
+      int unchanged,
+      @Schema(description = "Số hồ sơ được cập nhật số điện thoại, email hoặc địa chỉ") int updated,
+      @Schema(
+              description =
+                  "Mã nhân viên có thông tin khác nhưng được giữ nguyên vì người đó có tài khoản"
+                      + " riêng")
+          List<String> keptOwnAccount,
+      List<MemberResponse> members) {}
 
   public record MemberResponse(
       Long id,

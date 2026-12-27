@@ -19,7 +19,9 @@ enum CompanyErrorCode implements ErrorCode {
   CONTRACT_CAPACITY_EXCEEDED(HttpStatus.CONFLICT),
   CONTRACT_MEMBER_CONFLICT(HttpStatus.CONFLICT),
   CONTRACT_MEMBER_ALREADY_BOOKED(HttpStatus.CONFLICT),
-  CORPORATE_IMPORT_INVALID(HttpStatus.BAD_REQUEST);
+  CORPORATE_IMPORT_INVALID(HttpStatus.BAD_REQUEST),
+  /** The account is not an active HR account of this company. */
+  COMPANY_HR_ACCOUNT_NOT_FOUND(HttpStatus.NOT_FOUND);
 
   private final HttpStatus status;
 

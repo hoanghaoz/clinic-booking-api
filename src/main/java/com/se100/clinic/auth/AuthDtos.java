@@ -145,4 +145,16 @@ public final class AuthDtos {
   /** Enough for an admin to recognise an account when linking it to a profile. */
   @Schema(requiredProperties = {"userId", "username", "email"})
   public record AccountSummary(Long userId, String username, String email) {}
+
+  /**
+   * @param created false when the account was already there
+   */
+  @Schema(requiredProperties = {"userId", "username", "email", "emailVerified", "created"})
+  public record ProvisionedAccount(
+      Long userId,
+      String username,
+      String email,
+      @Schema(description = "false: chưa đặt mật khẩu hoặc chưa xác minh email")
+          boolean emailVerified,
+      boolean created) {}
 }

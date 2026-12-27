@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.se100.clinic.shared.mail.Mail;
@@ -27,7 +28,8 @@ class AuthMailListenerTest {
 
   @BeforeEach
   void setUp() {
-    listener = new AuthMailListener(otpStore, mailService, Duration.ofMinutes(10));
+    listener =
+        new AuthMailListener(otpStore, mailService, Duration.ofMinutes(10), "https://web.test");
   }
 
   @Test
@@ -72,5 +74,16 @@ class AuthMailListenerTest {
     ArgumentCaptor<Mail> sent = ArgumentCaptor.forClass(Mail.class);
     verify(mailService).send(sent.capture());
     return sent.getValue();
+  }
+
+  @Test
+  void invite_shouldPointAtForgotPasswordAndCarryNoCode() {
+    listener.invite(new AccountInvited("new@test.invalid", "newcomer"));
+
+    var mail = ArgumentCaptor.forClass(Mail.class);
+    verify(mailService).send(mail.capture());
+    assertThat(mail.getValue().code()).isNull();
+    assertThat(mail.getValue().body()).contains("newcomer", "https://web.test/forgot-password");
+    verifyNoInteractions(otpStore);
   }
 }

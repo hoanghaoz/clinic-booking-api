@@ -54,4 +54,7 @@ interface ContractMemberRepository extends JpaRepository<ContractMember, Long> {
       Pageable pageable);
 
   List<ContractMember> findByContractPackageContract(CorporateContract contract);
+
+  /** Whether this person has been on any of the company's lists. */
+  boolean existsByContractPackage_Contract_CompanyAndPatientId(Company company, Long patientId);
 }
