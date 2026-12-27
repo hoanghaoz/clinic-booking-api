@@ -66,6 +66,20 @@ public class AuthenticatedUserService {
         .findFirst();
   }
 
+  /** The accounts with these internal ids, in no particular order. */
+  @Transactional(readOnly = true)
+  public List<AuthDtos.AccountSummary> accounts(Collection<Long> userIds) {
+    if (userIds.isEmpty()) {
+      return List.of();
+    }
+    return entityManager
+        .createQuery("select u from User u where u.id in :ids", User.class)
+        .setParameter("ids", userIds)
+        .getResultStream()
+        .map(u -> new AuthDtos.AccountSummary(u.getId(), u.getUsername(), u.getEmail()))
+        .toList();
+  }
+
   /**
    * One page of active accounts with this role, by username.
    *
