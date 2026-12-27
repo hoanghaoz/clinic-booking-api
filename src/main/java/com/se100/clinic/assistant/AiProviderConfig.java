@@ -37,22 +37,19 @@ class AiProviderConfig {
       @Value("${spring.ai.openai.base-url}") String url,
       @Value("${spring.ai.openai.api-key}") String key,
       @Value("${spring.ai.openai.chat.model}") String model) {
-    return AiProvider.create(
-        ProviderCode.GROQ,
-        OpenAiChatModel.builder()
-            .options(
-                OpenAiChatOptions.builder()
-                    .baseUrl(url)
-                    .apiKey(key)
-                    .model(model)
-                    .temperature(TEMPERATURE)
-                    // Spring AI sends the reasoning back after a tool call, which Groq rejects.
-                    .extraBody(Map.of("include_reasoning", false))
-                    .timeout(CLOUD_TIMEOUT)
-                    // Moving on to the next provider replaces the SDK's own retries.
-                    .maxRetries(0)
-                    .build())
-            .build());
+    // Spring AI sends the reasoning back after a tool call, which Groq rejects.
+    return openAiCompatible(ProviderCode.GROQ, url, key, model, Map.of("include_reasoning", false));
+  }
+
+  @Bean
+  AiProvider deepseekProvider(
+      @Value("${app.assistant.deepseek.base-url}") String url,
+      @Value("${app.assistant.deepseek.api-key}") String key,
+      @Value("${app.assistant.deepseek.model}") String model) {
+    // Thinking is on by default, and then DeepSeek rejects the call after a tool result unless the
+    // reasoning is sent back in its own field.
+    return openAiCompatible(
+        ProviderCode.DEEPSEEK, url, key, model, Map.of("thinking", Map.of("type", "disabled")));
   }
 
   @Bean
@@ -98,6 +95,26 @@ class AiProviderConfig {
             .genAiClient(Client.builder().apiKey(key).httpOptions(http.build()).build())
             .retryTemplate(noRetry())
             .options(GoogleGenAiChatOptions.builder().model(model).temperature(TEMPERATURE).build())
+            .build());
+  }
+
+  /** Several hosted providers speak the OpenAI protocol; only their extra fields differ. */
+  private static AiProvider openAiCompatible(
+      ProviderCode code, String url, String key, String model, Map<String, Object> extraBody) {
+    return AiProvider.create(
+        code,
+        OpenAiChatModel.builder()
+            .options(
+                OpenAiChatOptions.builder()
+                    .baseUrl(url)
+                    .apiKey(key)
+                    .model(model)
+                    .temperature(TEMPERATURE)
+                    .extraBody(extraBody)
+                    .timeout(CLOUD_TIMEOUT)
+                    // Moving on to the next provider replaces the SDK's own retries.
+                    .maxRetries(0)
+                    .build())
             .build());
   }
 

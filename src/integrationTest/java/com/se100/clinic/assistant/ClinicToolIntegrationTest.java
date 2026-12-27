@@ -58,6 +58,9 @@ class ClinicToolIntegrationTest extends AbstractIntegrationTest {
     registry.add("app.assistant.gemini-base-url", () -> url);
     registry.add("spring.ai.google.genai.api-key", () -> "test-gemini-key");
     registry.add("spring.ai.google.genai.chat.model", () -> "test-model");
+    registry.add("app.assistant.deepseek.base-url", () -> url + "/deepseek");
+    registry.add("app.assistant.deepseek.api-key", () -> "test-deepseek-key");
+    registry.add("app.assistant.deepseek.model", () -> "test-model");
   }
 
   @BeforeEach
@@ -99,7 +102,9 @@ class ClinicToolIntegrationTest extends AbstractIntegrationTest {
 
     var response =
         assistant.chat(
-            USER_ID, new ChatRequest(List.of(new ChatMessage(ChatRole.USER, "Gói này?"))));
+            USER_ID,
+            "203.0.113.5",
+            new ChatRequest(List.of(new ChatMessage(ChatRole.USER, "Gói này?"))));
 
     assertThat(response.reply()).isEqualTo("done");
     assertThat(REQUESTS).hasSize(2);
@@ -110,7 +115,9 @@ class ClinicToolIntegrationTest extends AbstractIntegrationTest {
   void chat_shouldOfferEveryTool() {
     var response =
         assistant.chat(
-            USER_ID, new ChatRequest(List.of(new ChatMessage(ChatRole.USER, "Có khoa nào?"))));
+            USER_ID,
+            "203.0.113.5",
+            new ChatRequest(List.of(new ChatMessage(ChatRole.USER, "Có khoa nào?"))));
 
     assertThat(response.reply()).isEqualTo("done");
     assertThat(REQUESTS.getFirst())
@@ -190,8 +197,9 @@ class ClinicToolIntegrationTest extends AbstractIntegrationTest {
                 + arguments.replace("\"", "\\\"")
                 + "\"}}]"
             : "\"content\":\"done\"";
-    // Like Groq's reasoning models, which add their reasoning unless asked not to.
-    if (!request.contains("\"include_reasoning\":false")) {
+    // Like Groq's and DeepSeek's reasoning models, which add their reasoning unless asked not to.
+    if (!request.contains("\"include_reasoning\":false")
+        && !request.contains("\"thinking\":{\"type\":\"disabled\"}")) {
       message = "\"reasoning\":\"thinking\"," + message;
     }
     return "{\"id\":\"c\",\"object\":\"chat.completion\",\"created\":1,\"model\":\"test-model\","

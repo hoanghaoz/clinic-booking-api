@@ -20,14 +20,22 @@ import org.springframework.stereotype.Service;
 public class AssistantService {
   // The rules name exactly what the tools can look up; the model must not state anything else.
   private static final String RULES = AssistantRule.generatePrompt();
+  private static final String GUEST_RULE =
+      "- The user is not signed in: prices are the standard ones, and tapping a card asks them to"
+          + " sign in before booking.\n";
 
   private final ModelChain models;
   private final Object[] tools;
+  private final AssistantRateLimiter limiter;
   private final ZoneId zone;
 
   AssistantService(
-      ModelChain models, List<AssistantTool> tools, @Value("${app.timezone}") String timezone) {
+      ModelChain models,
+      List<AssistantTool> tools,
+      AssistantRateLimiter limiter,
+      @Value("${app.timezone}") String timezone) {
     this.models = models;
+    this.limiter = limiter;
     this.tools = tools.toArray();
     this.zone = ZoneId.of(timezone);
   }
@@ -49,16 +57,18 @@ public class AssistantService {
         usage.getCompletionTokens());
   }
 
-  public ChatReply chat(Long userId, ChatRequest request) {
+  public ChatReply chat(Long userId, String clientAddress, ChatRequest request) {
     // A bare greeting or thanks needs no model: it costs no tokens and works when providers are
     // down.
     var shortTalk = ShortTalk.replyTo(request.messages());
     if (shortTalk.isPresent()) {
       return new ChatReply(shortTalk.get(), List.of());
     }
+    limiter.acquire(userId, clientAddress);
     List<Message> conversation =
         request.messages().stream().map(AssistantService::toModelMessage).toList();
-    String rules = RULES + "- Today is " + LocalDate.now(zone) + ".\n";
+    String rules =
+        RULES + (userId == null ? GUEST_RULE : "") + "- Today is " + LocalDate.now(zone) + ".\n";
     // One shelf per attempt: slots found by a provider that failed must not reach the next one.
     return models.call(client -> answer(client, rules, conversation, userId));
   }

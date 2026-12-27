@@ -14,6 +14,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.CacheControl;
@@ -28,7 +29,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/api/v1/assistant")
-@PreAuthorize("hasRole('PATIENT')")
+// Guests ask too; a signed-in caller must be a patient.
+@PreAuthorize("isAnonymous() or hasRole('PATIENT')")
 @Tag(name = "Trợ lý AI")
 @SecurityRequirement(name = "bearerAuth")
 @RequiredArgsConstructor
@@ -37,23 +39,35 @@ class AssistantController {
   private final AuthenticatedUserService users;
 
   @PostMapping("/chat")
-  @Operation(summary = "Hỏi trợ lý AI về gói khám, dịch vụ và giờ trống")
+  @Operation(
+      summary = "Hỏi trợ lý AI về gói khám, dịch vụ và giờ trống",
+      description =
+          "Khách không cần token. Gửi token thì phải là token còn hạn của bệnh nhân. Khách nhận giá"
+              + " thường.")
   @ApiResponse(responseCode = "200", description = "Thành công", useReturnTypeSchema = true)
+  @ApiResponse(
+      responseCode = "429",
+      description = "ASSISTANT_RATE_LIMITED",
+      content =
+          @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.ERROR_SCHEMA)))
   @ApiResponse(
       responseCode = "503",
       description = "ASSISTANT_NOT_CONFIGURED hoặc ASSISTANT_UNAVAILABLE",
       content =
           @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.ERROR_SCHEMA)))
   ResponseEntity<ApiResult<ChatReply>> chat(
-      @AuthenticationPrincipal Jwt jwt, @Valid @RequestBody ChatRequest request) {
+      @AuthenticationPrincipal Jwt jwt,
+      @Valid @RequestBody ChatRequest request,
+      HttpServletRequest http) {
     return ResponseEntity.ok()
         .cacheControl(CacheControl.noStore())
-        .body(ApiResult.of(assistant.chat(userId(jwt), request)));
+        .body(ApiResult.of(assistant.chat(userId(jwt), http.getRemoteAddr(), request)));
   }
 
+  /** {@code null} for a guest. */
   private Long userId(Jwt jwt) {
     if (jwt == null) {
-      throw new BusinessException(CommonErrorCode.AUTH_REQUIRED, "Cần đăng nhập");
+      return null;
     }
     return users
         .identityForSubject(jwt.getSubject())

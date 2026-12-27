@@ -45,6 +45,9 @@ class AiProviderConfigIntegrationTest extends AbstractIntegrationTest {
     registry.add("app.assistant.gemini-base-url", () -> url);
     registry.add("spring.ai.google.genai.api-key", () -> "test-gemini-key");
     registry.add("spring.ai.google.genai.chat.model", () -> "test-gemini-model");
+    registry.add("app.assistant.deepseek.base-url", () -> url + "/deepseek");
+    registry.add("app.assistant.deepseek.api-key", () -> "test-deepseek-key");
+    registry.add("app.assistant.deepseek.model", () -> "test-deepseek-model");
   }
 
   @BeforeEach
@@ -64,7 +67,8 @@ class AiProviderConfigIntegrationTest extends AbstractIntegrationTest {
             Map.of(
                 ProviderCode.GROQ, "OpenAiChatModel",
                 ProviderCode.OLLAMA, "OllamaChatModel",
-                ProviderCode.GEMINI, "GoogleGenAiChatModel"));
+                ProviderCode.GEMINI, "GoogleGenAiChatModel",
+                ProviderCode.DEEPSEEK, "OpenAiChatModel"));
   }
 
   @Test
@@ -102,6 +106,21 @@ class AiProviderConfigIntegrationTest extends AbstractIntegrationTest {
         .singleElement()
         .asString()
         .contains("/models/test-gemini-model:generateContent");
+  }
+
+  /**
+   * DeepSeek thinks by default and then demands the reasoning back after a tool call, which Spring
+   * AI does not do the way it expects.
+   */
+  @Test
+  void deepseek_shouldCallItsOwnAddressAndModel_withThinkingOff() {
+    model(ProviderCode.DEEPSEEK).call("hello");
+
+    assertThat(REQUESTS)
+        .singleElement()
+        .asString()
+        .startsWith("/deepseek/chat/completions Bearer test-deepseek-key ")
+        .contains("\"test-deepseek-model\"", "\"thinking\":{\"type\":\"disabled\"}");
   }
 
   /** A library that retries on its own would keep the patient waiting before the next provider. */

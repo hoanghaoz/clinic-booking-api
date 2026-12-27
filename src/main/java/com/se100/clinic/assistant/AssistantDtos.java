@@ -36,7 +36,12 @@ public final class AssistantDtos {
 
   /** A free slot the patient can tap; {@code booking} is the body of POST /api/v1/appointments. */
   public record Slot(
-      String doctorName, Instant startAt, Instant endAt, BigDecimal price, CreateRequest booking) {}
+      String doctorName,
+      String clinicName,
+      Instant startAt,
+      Instant endAt,
+      BigDecimal price,
+      CreateRequest booking) {}
 
   public record ChatReply(
       String reply,

@@ -5,11 +5,13 @@ import com.se100.clinic.appointment.BookingDtos.Availability;
 import com.se100.clinic.appointment.BookingDtos.CreateRequest;
 import com.se100.clinic.assistant.AssistantDtos.Slot;
 import com.se100.clinic.doctor.DoctorSchedulingService;
+import com.se100.clinic.facility.FacilitySchedulingService;
 import com.se100.clinic.schedule.ScheduleDtos.AvailableWindow;
 import com.se100.clinic.shared.error.BusinessException;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
@@ -44,19 +46,23 @@ class SlotTool implements AssistantTool {
 
   private final AppointmentBookingService booking;
   private final DoctorSchedulingService doctors;
+  private final FacilitySchedulingService facilities;
   private final ZoneId zone;
 
   SlotTool(
       AppointmentBookingService booking,
       DoctorSchedulingService doctors,
+      FacilitySchedulingService facilities,
       @Value("${app.timezone}") String timezone) {
     this.booking = booking;
     this.doctors = doctors;
+    this.facilities = facilities;
     this.zone = ZoneId.of(timezone);
   }
 
+  /** {@code userId} is {@code null} for a guest, who has no entry. */
   static Map<String, Object> context(Long userId, SlotShelf shelf) {
-    return Map.of(USER_ID, userId, SHELF, shelf);
+    return userId == null ? Map.of(SHELF, shelf) : Map.of(USER_ID, userId, SHELF, shelf);
   }
 
   private String local(Instant instant) {
@@ -70,6 +76,18 @@ class SlotTool implements AssistantTool {
     } catch (DateTimeParseException e) {
       return null;
     }
+  }
+
+  /** The clinic-local start times asked for; {@code from} counts, {@code before} does not. */
+  private record Hours(LocalTime from, LocalTime before) {
+    boolean contains(LocalTime start) {
+      return (from == null || !start.isBefore(from)) && (before == null || start.isBefore(before));
+    }
+  }
+
+  /** {@code null} when there is no bound; throws when it is not written as HH:mm. */
+  private static LocalTime time(String raw) {
+    return raw == null || raw.isBlank() ? null : LocalTime.parse(raw.trim());
   }
 
   private static UUID uuid(String raw) {
@@ -101,7 +119,7 @@ class SlotTool implements AssistantTool {
   @Tool(
       name = "find_slots",
       description =
-          "Free slots at one clinic; books nothing. Give exactly one of packagePublicId or servicePublicId; a service also needs specialtyId. Pass the refs to show_slots")
+          "Free slots at one clinic; books nothing. Give exactly one of packagePublicId or servicePublicId; a service also needs specialtyId. Returns only the earliest ones: truncated=true means there are later ones, reachable with fromTime. Pass the refs to show_slots")
   Object findSlots(
       ToolContext context,
       @ToolParam(description = "From list_clinics") Long clinicId,
@@ -111,13 +129,23 @@ class SlotTool implements AssistantTool {
       @ToolParam(required = false, description = "From list_services") String servicePublicId,
       @ToolParam(required = false, description = "From list_specialties") Long specialtyId,
       @ToolParam(required = false, description = "Only this doctor, from list_doctors")
-          Long doctorId) {
+          Long doctorId,
+      @ToolParam(required = false, description = "Starts at or after, HH:mm; afternoon is 12:00")
+          String fromTime,
+      @ToolParam(required = false, description = "Starts before, HH:mm; morning is 12:00")
+          String beforeTime) {
     Long userId = (Long) context.getContext().get(USER_ID);
     SlotShelf shelf = (SlotShelf) context.getContext().get(SHELF);
     LocalDate from = date(fromDate);
     LocalDate to = date(toDate);
     if (from == null || to == null) {
       return new Failure("fromDate và toDate phải có dạng yyyy-MM-dd, ví dụ 2026-12-07");
+    }
+    Hours hours;
+    try {
+      hours = new Hours(time(fromTime), time(beforeTime));
+    } catch (DateTimeParseException e) {
+      return new Failure("fromTime và beforeTime phải có dạng HH:mm, ví dụ 14:00");
     }
     UUID packageId;
     UUID serviceId;
@@ -135,19 +163,18 @@ class SlotTool implements AssistantTool {
     }
     try {
       var found =
-          booking.available(
+          booking.availableToView(
               userId,
               clinicId,
               doctorId,
               specialtyId,
               packageId,
               serviceId,
-              null,
               from,
               to,
               AssistantTool.firstPage("workDate", "startAt"));
       List<Availability> schedules = found.getContent();
-      return offers(shelf, schedules, found.hasNext(), packageId, serviceId);
+      return offers(shelf, schedules, hours, found.hasNext(), packageId, serviceId);
     } catch (BusinessException e) {
       return new Failure(e.getMessage());
     }
@@ -162,8 +189,14 @@ class SlotTool implements AssistantTool {
   }
 
   private Offers offers(
-      SlotShelf shelf, List<Availability> schedules, boolean more, UUID packageId, UUID serviceId) {
+      SlotShelf shelf,
+      List<Availability> schedules,
+      Hours hours,
+      boolean more,
+      UUID packageId,
+      UUID serviceId) {
     Map<Long, String> names = new HashMap<>();
+    Map<Long, String> clinics = new HashMap<>();
     List<Offer> offers = new ArrayList<>();
     BigDecimal price = null;
     boolean truncated = more;
@@ -173,6 +206,9 @@ class SlotTool implements AssistantTool {
       }
       price = price == null ? availability.price() : price;
       for (AvailableWindow window : availability.windows()) {
+        if (!hours.contains(LocalTime.ofInstant(window.startAt(), zone))) {
+          continue;
+        }
         if (offers.size() == MAX_OFFERS) {
           truncated = true;
           break;
@@ -187,8 +223,10 @@ class SlotTool implements AssistantTool {
                 packageId,
                 availability.packageVersion(),
                 serviceId);
+        String clinic = clinics.computeIfAbsent(window.clinicId(), facilities::clinicName);
         var card =
-            new Slot(doctor, window.startAt(), window.endAt(), availability.price(), booking);
+            new Slot(
+                doctor, clinic, window.startAt(), window.endAt(), availability.price(), booking);
         offers.add(new Offer(shelf.keep(card), window.doctorId(), doctor, local(window.startAt())));
       }
     }

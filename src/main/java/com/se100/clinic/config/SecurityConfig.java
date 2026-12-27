@@ -110,6 +110,8 @@ public class SecurityConfig {
               auth.requestMatchers("/api/v1/payments", "/api/v1/payments/**").authenticated();
               auth.requestMatchers("/api/v1/notifications", "/api/v1/notifications/**")
                   .authenticated();
+              // Guests may ask the assistant; AssistantRateLimiter bounds what that can cost.
+              auth.requestMatchers(HttpMethod.POST, "/api/v1/assistant/chat").permitAll();
               auth.requestMatchers("/api/v1/assistant/**").authenticated();
               auth.requestMatchers(HttpMethod.GET, PUBLIC_READ_ENDPOINTS).permitAll();
               if (tokens != null || production) {

@@ -31,9 +31,18 @@ class AssistantEndpointIntegrationTest extends AbstractIntegrationTest {
   @Autowired private JdbcTemplate jdbc;
   @Autowired private JwtTokenService jwt;
 
+  /** 503 and not 401: the question gets through to the providers, of which the tests have none. */
   @Test
-  void chat_shouldRequireLogin() {
+  void chat_shouldLetAGuestAsk() {
     var response = chat(null, valid());
+
+    assertThat(response.getStatusCode().value()).isEqualTo(503);
+    assertThat(response.getBody()).containsEntry("code", "ASSISTANT_NOT_CONFIGURED");
+  }
+
+  @Test
+  void chat_shouldStillRefuseABadToken() {
+    var response = chat("not-a-token", valid());
 
     assertThat(response.getStatusCode().value()).isEqualTo(401);
     assertThat(response.getBody()).containsEntry("code", "AUTH_REQUIRED");
@@ -83,7 +92,7 @@ class AssistantEndpointIntegrationTest extends AbstractIntegrationTest {
     var operation = (Map<String, Object>) ((Map<String, Object>) paths.get(CHAT)).get("post");
     var responses = (Map<String, Object>) operation.get("responses");
 
-    assertThat(responses).containsKeys("200", "503");
+    assertThat(responses).containsKeys("200", "429", "503");
     assertThat(responses.get("200").toString()).contains("ApiResultChatReply");
     assertThat(responses.get("503").toString())
         .contains("ASSISTANT_NOT_CONFIGURED", "ASSISTANT_UNAVAILABLE");

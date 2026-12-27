@@ -15,6 +15,7 @@ import com.se100.clinic.appointment.BookingDtos.Availability;
 import com.se100.clinic.assistant.SlotTool.Failure;
 import com.se100.clinic.assistant.SlotTool.Offers;
 import com.se100.clinic.doctor.DoctorSchedulingService;
+import com.se100.clinic.facility.FacilitySchedulingService;
 import com.se100.clinic.schedule.ScheduleDtos.AvailableWindow;
 import com.se100.clinic.shared.error.BusinessException;
 import java.math.BigDecimal;
@@ -40,18 +41,20 @@ class SlotToolTest {
 
   private final AppointmentBookingService booking = mock(AppointmentBookingService.class);
   private final DoctorSchedulingService doctors = mock(DoctorSchedulingService.class);
-  private final SlotTool tool = new SlotTool(booking, doctors, "Asia/Ho_Chi_Minh");
+  private final FacilitySchedulingService facilities = mock(FacilitySchedulingService.class);
+  private final SlotTool tool = new SlotTool(booking, doctors, facilities, "Asia/Ho_Chi_Minh");
   private final SlotShelf shelf = new SlotShelf();
   private final ToolContext context = new ToolContext(SlotTool.context(USER_ID, shelf));
 
   @Test
   void findSlots_shouldGiveTheModelRefsAndNothingElseToBookWith() {
     when(doctors.name(5L)).thenReturn("Nguyễn Văn A");
-    when(booking.available(any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
+    when(booking.availableToView(any(), any(), any(), any(), any(), any(), any(), any(), any()))
         .thenReturn(new PageImpl<>(List.of(availability(2, false))));
 
     var result =
-        (Offers) tool.findSlots(context, 3L, FROM, TO, PACKAGE.toString(), null, null, null);
+        (Offers)
+            tool.findSlots(context, 3L, FROM, TO, PACKAGE.toString(), null, null, null, null, null);
 
     assertThat(result.price()).isEqualByComparingTo("500000");
     assertThat(result.truncated()).isFalse();
@@ -63,10 +66,10 @@ class SlotToolTest {
   @Test
   void findSlots_shouldKeepTheBookingBodyOnTheServer() {
     when(doctors.name(5L)).thenReturn("Nguyễn Văn A");
-    when(booking.available(any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
+    when(booking.availableToView(any(), any(), any(), any(), any(), any(), any(), any(), any()))
         .thenReturn(new PageImpl<>(List.of(availability(1, false))));
 
-    tool.findSlots(context, 3L, FROM, TO, PACKAGE.toString(), null, null, null);
+    tool.findSlots(context, 3L, FROM, TO, PACKAGE.toString(), null, null, null, null, null);
     tool.showSlots(context, List.of("s1"));
 
     var card = shelf.shown().getFirst();
@@ -81,19 +84,18 @@ class SlotToolTest {
 
   @Test
   void findSlots_shouldAskForTheUserFromTheContext() {
-    when(booking.available(any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
+    when(booking.availableToView(any(), any(), any(), any(), any(), any(), any(), any(), any()))
         .thenReturn(new PageImpl<>(List.of()));
 
-    tool.findSlots(context, 3L, FROM, TO, PACKAGE.toString(), null, null, null);
+    tool.findSlots(context, 3L, FROM, TO, PACKAGE.toString(), null, null, null, null, null);
 
     verify(booking)
-        .available(
+        .availableToView(
             eq(USER_ID),
             eq(3L),
             isNull(),
             isNull(),
             eq(PACKAGE),
-            isNull(),
             isNull(),
             eq(LocalDate.parse(FROM)),
             eq(LocalDate.parse(TO)),
@@ -101,12 +103,29 @@ class SlotToolTest {
   }
 
   @Test
+  void findSlots_shouldWorkForAGuest_andNameTheClinicOnTheCard() {
+    when(doctors.name(5L)).thenReturn("Nguyễn Văn A");
+    when(facilities.clinicName(3L)).thenReturn("Cơ sở Quận 1");
+    when(booking.availableToView(any(), any(), any(), any(), any(), any(), any(), any(), any()))
+        .thenReturn(new PageImpl<>(List.of(availability(1, false))));
+    var guest = new ToolContext(SlotTool.context(null, shelf));
+
+    tool.findSlots(guest, 3L, FROM, TO, PACKAGE.toString(), null, null, null, null, null);
+    tool.showSlots(guest, List.of("s1"));
+
+    verify(booking)
+        .availableToView(isNull(), eq(3L), any(), any(), any(), any(), any(), any(), any());
+    assertThat(shelf.shown().getFirst().clinicName()).isEqualTo("Cơ sở Quận 1");
+  }
+
+  @Test
   void findSlots_shouldSkipFullSchedules() {
-    when(booking.available(any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
+    when(booking.availableToView(any(), any(), any(), any(), any(), any(), any(), any(), any()))
         .thenReturn(new PageImpl<>(List.of(availability(0, true))));
 
     var result =
-        (Offers) tool.findSlots(context, 3L, FROM, TO, PACKAGE.toString(), null, null, null);
+        (Offers)
+            tool.findSlots(context, 3L, FROM, TO, PACKAGE.toString(), null, null, null, null, null);
 
     assertThat(result.slots()).isEmpty();
   }
@@ -114,40 +133,96 @@ class SlotToolTest {
   @Test
   void findSlots_shouldSayWhenThereAreMoreSlotsThanItGave() {
     when(doctors.name(5L)).thenReturn("Nguyễn Văn A");
-    when(booking.available(any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
+    when(booking.availableToView(any(), any(), any(), any(), any(), any(), any(), any(), any()))
         .thenReturn(new PageImpl<>(List.of(availability(SlotTool.MAX_OFFERS + 5, false))));
 
     var result =
-        (Offers) tool.findSlots(context, 3L, FROM, TO, PACKAGE.toString(), null, null, null);
+        (Offers)
+            tool.findSlots(context, 3L, FROM, TO, PACKAGE.toString(), null, null, null, null, null);
 
     assertThat(result.slots()).hasSize(SlotTool.MAX_OFFERS);
     assertThat(result.truncated()).isTrue();
   }
 
+  /** The cap keeps the earliest slots, so a later time of day must be filtered before it. */
+  @Test
+  void findSlots_shouldReachTheAfternoon_byFilteringBeforeTheCap() {
+    givenSlotsEveryTwentyMinutesFromEight(30);
+
+    var result =
+        (Offers)
+            tool.findSlots(
+                context, 3L, FROM, TO, PACKAGE.toString(), null, null, null, "13:00", null);
+
+    assertThat(result.slots())
+        .hasSize(SlotTool.MAX_OFFERS)
+        .first()
+        .extracting("start")
+        .isEqualTo("2026-12-07 13:00");
+    assertThat(result.truncated()).isTrue();
+  }
+
+  @Test
+  void findSlots_shouldOnlyOfferStartsBeforeTheEndTime() {
+    givenSlotsEveryTwentyMinutesFromEight(30);
+
+    var result =
+        (Offers)
+            tool.findSlots(
+                context, 3L, FROM, TO, PACKAGE.toString(), null, null, null, null, "09:00");
+
+    assertThat(result.slots())
+        .extracting("start")
+        .containsExactly("2026-12-07 08:00", "2026-12-07 08:20", "2026-12-07 08:40");
+    assertThat(result.truncated()).isFalse();
+  }
+
+  @Test
+  void findSlots_shouldNameTheTimeFormat_whenATimeIsNotWellFormed() {
+    var bad =
+        (Failure)
+            tool.findSlots(
+                context, 3L, FROM, TO, PACKAGE.toString(), null, null, null, "buổi chiều", null);
+
+    assertThat(bad.error()).contains("HH:mm");
+    verify(booking, never())
+        .availableToView(any(), any(), any(), any(), any(), any(), any(), any(), any());
+  }
+
   @Test
   void findSlots_shouldSayWhenThePageHasMoreSchedules() {
-    when(booking.available(any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
+    when(booking.availableToView(any(), any(), any(), any(), any(), any(), any(), any(), any()))
         .thenReturn(new PageImpl<>(List.of(availability(0, false)), PageRequest.of(0, 1), 2));
 
     var result =
-        (Offers) tool.findSlots(context, 3L, FROM, TO, PACKAGE.toString(), null, null, null);
+        (Offers)
+            tool.findSlots(context, 3L, FROM, TO, PACKAGE.toString(), null, null, null, null, null);
 
     assertThat(result.truncated()).isTrue();
   }
 
   @Test
   void findSlots_shouldFail_whenNeitherPackageNorServiceIsGiven() {
-    assertThat(tool.findSlots(context, 3L, FROM, TO, null, null, null, null))
+    assertThat(tool.findSlots(context, 3L, FROM, TO, null, null, null, null, null, null))
         .isInstanceOf(Failure.class);
     verify(booking, never())
-        .available(any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
+        .availableToView(any(), any(), any(), any(), any(), any(), any(), any(), any());
   }
 
   @Test
   void findSlots_shouldFail_whenBothPackageAndServiceAreGiven() {
     var both =
         tool.findSlots(
-            context, 3L, FROM, TO, PACKAGE.toString(), UUID.randomUUID().toString(), 1L, null);
+            context,
+            3L,
+            FROM,
+            TO,
+            PACKAGE.toString(),
+            UUID.randomUUID().toString(),
+            1L,
+            null,
+            null,
+            null);
 
     assertThat(both).isInstanceOf(Failure.class);
   }
@@ -155,7 +230,8 @@ class SlotToolTest {
   @Test
   void findSlots_shouldFail_whenAServiceHasNoSpecialty() {
     var result =
-        tool.findSlots(context, 3L, FROM, TO, null, UUID.randomUUID().toString(), null, null);
+        tool.findSlots(
+            context, 3L, FROM, TO, null, UUID.randomUUID().toString(), null, null, null, null);
 
     assertThat(result).isInstanceOf(Failure.class);
   }
@@ -164,18 +240,32 @@ class SlotToolTest {
   void findSlots_shouldFail_whenTheRangeIsTooLongOrBackwards() {
     assertThat(
             tool.findSlots(
-                context, 3L, "2026-12-01", "2026-12-20", PACKAGE.toString(), null, null, null))
+                context,
+                3L,
+                "2026-12-01",
+                "2026-12-20",
+                PACKAGE.toString(),
+                null,
+                null,
+                null,
+                null,
+                null))
         .isInstanceOf(Failure.class);
-    assertThat(tool.findSlots(context, 3L, TO, FROM, PACKAGE.toString(), null, null, null))
+    assertThat(
+            tool.findSlots(context, 3L, TO, FROM, PACKAGE.toString(), null, null, null, null, null))
         .isInstanceOf(Failure.class);
   }
 
   @Test
   void findSlots_shouldNameTheDate_whenADateIsNotWellFormed() {
     var bad =
-        (Failure) tool.findSlots(context, 3L, "ngày mai", TO, PACKAGE.toString(), null, null, null);
+        (Failure)
+            tool.findSlots(
+                context, 3L, "ngày mai", TO, PACKAGE.toString(), null, null, null, null, null);
     var missing =
-        (Failure) tool.findSlots(context, 3L, FROM, null, PACKAGE.toString(), null, null, null);
+        (Failure)
+            tool.findSlots(
+                context, 3L, FROM, null, PACKAGE.toString(), null, null, null, null, null);
 
     assertThat(bad.error()).contains("yyyy-MM-dd").doesNotContain("search_packages");
     assertThat(missing.error()).contains("yyyy-MM-dd");
@@ -183,19 +273,22 @@ class SlotToolTest {
 
   @Test
   void findSlots_shouldNameThePackage_whenItsIdIsNotWellFormed() {
-    var bad = (Failure) tool.findSlots(context, 3L, FROM, TO, "Khám tổng quát", null, null, null);
+    var bad =
+        (Failure)
+            tool.findSlots(context, 3L, FROM, TO, "Khám tổng quát", null, null, null, null, null);
 
     assertThat(bad.error()).contains("search_packages").doesNotContain("yyyy-MM-dd");
   }
 
   @Test
   void findSlots_shouldExplainABusinessRule_insteadOfThrowing() {
-    when(booking.available(any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
+    when(booking.availableToView(any(), any(), any(), any(), any(), any(), any(), any(), any()))
         .thenThrow(
             new BusinessException(
                 AssistantErrorCode.ASSISTANT_UNAVAILABLE, "Bạn đang bị khoá đặt lịch online"));
 
-    var result = tool.findSlots(context, 3L, FROM, TO, PACKAGE.toString(), null, null, null);
+    var result =
+        tool.findSlots(context, 3L, FROM, TO, PACKAGE.toString(), null, null, null, null, null);
 
     assertThat(result).isEqualTo(new Failure("Bạn đang bị khoá đặt lịch online"));
   }
@@ -211,7 +304,7 @@ class SlotToolTest {
   @Test
   void tools_shouldWorkThroughSpringAi_withoutShowingTheContextToTheModel() {
     when(doctors.name(5L)).thenReturn("Nguyễn Văn A");
-    when(booking.available(any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
+    when(booking.availableToView(any(), any(), any(), any(), any(), any(), any(), any(), any()))
         .thenReturn(new PageImpl<>(List.of(availability(1, false))));
     var callbacks = ToolCallbacks.from(tool);
 
@@ -229,6 +322,15 @@ class SlotToolTest {
     assertThat(find.getToolDefinition().inputSchema()).doesNotContain("userId", "ToolContext");
   }
 
+  /** 2026-12-07T01:00Z is 08:00 at the clinic. */
+  private void givenSlotsEveryTwentyMinutesFromEight(int count) {
+    when(doctors.name(5L)).thenReturn("Nguyễn Văn A");
+    when(booking.availableToView(any(), any(), any(), any(), any(), any(), any(), any(), any()))
+        .thenReturn(
+            new PageImpl<>(
+                List.of(availability(Instant.parse("2026-12-07T01:00:00Z"), count, false))));
+  }
+
   private static ToolCallback callback(ToolCallback[] callbacks, String name) {
     return Arrays.stream(callbacks)
         .filter(c -> c.getToolDefinition().name().equals(name))
@@ -237,6 +339,10 @@ class SlotToolTest {
   }
 
   private static Availability availability(int windows, boolean full) {
+    return availability(Instant.EPOCH, windows, full);
+  }
+
+  private static Availability availability(Instant first, int windows, boolean full) {
     List<AvailableWindow> list =
         IntStream.range(0, windows)
             .mapToObj(
@@ -247,8 +353,8 @@ class SlotToolTest {
                         2L,
                         3L,
                         1L,
-                        Instant.EPOCH.plusSeconds(i * 1200L),
-                        Instant.EPOCH.plusSeconds(i * 1200L + 1200),
+                        first.plusSeconds(i * 1200L),
+                        first.plusSeconds(i * 1200L + 1200),
                         20))
             .toList();
     return new Availability(null, list, full, "v1", new BigDecimal("500000"));

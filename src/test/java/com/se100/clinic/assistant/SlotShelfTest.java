@@ -60,6 +60,7 @@ class SlotShelfTest {
   private static Slot slot(int minute) {
     return new Slot(
         "Bác sĩ A",
+        "Cơ sở Quận 1",
         Instant.EPOCH.plusSeconds(minute * 60L),
         Instant.EPOCH.plusSeconds(minute * 60L + 1200),
         BigDecimal.TEN,
