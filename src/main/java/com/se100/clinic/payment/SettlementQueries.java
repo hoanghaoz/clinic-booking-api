@@ -23,12 +23,13 @@ class SettlementQueries {
                      and i.voided_at is null and v.status <> 'VOID'), 0) as additional_fees,
         coalesce((select sum(p.amount)
                     from payments p join invoices v on v.id = p.invoice_id
-                   where v.appointment_id = :appointmentId and p.status = 'SUCCEEDED'), 0)
-                   as received,
+                   where v.appointment_id = :appointmentId and v.payer = 'PATIENT'
+                     and p.status = 'SUCCEEDED'), 0) as received,
         coalesce((select sum(r.amount)
                     from refunds r join payments p on p.id = r.payment_id
                                    join invoices v on v.id = p.invoice_id
-                   where v.appointment_id = :appointmentId and p.status = 'SUCCEEDED'
+                   where v.appointment_id = :appointmentId and v.payer = 'PATIENT'
+                     and p.status = 'SUCCEEDED'
                      and r.status in ('PENDING', 'SUCCEEDED')), 0) as returned
       """;
 
@@ -36,7 +37,8 @@ class SettlementQueries {
 
   /**
    * @param additionalFees fees of services ordered during the visit, voided lines left out
-   * @param received money that arrived: deposits and counter payments
+   * @param received money that arrived from the patient: deposits and counter payments. What a
+   *     company paid on its own invoice is not the patient's money.
    * @param returned money already given back or on its way back
    */
   record Totals(BigDecimal additionalFees, BigDecimal received, BigDecimal returned) {}

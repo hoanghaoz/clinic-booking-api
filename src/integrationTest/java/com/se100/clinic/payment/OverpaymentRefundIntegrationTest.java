@@ -171,6 +171,47 @@ class OverpaymentRefundIntegrationTest extends AbstractPaymentIntegrationTest {
   }
 
   @Test
+  void settlement_shouldNotCountWhatTheCompanyPaidAsThePatientsMoney() {
+    Booked booked = book(100000);
+    complete(booked);
+    long company = cashPayment(booked.id(), "500000");
+    jdbc.update(
+        "update invoices set payer = 'COMPANY' where id = (select invoice_id from payments"
+            + " where id = ?)",
+        company);
+    cashPayment(booked.id(), "100000");
+    Desk desk = deskAt(clinicOf(booked));
+
+    var settlement = overpayments.settlementOf(codeOf(booked), desk.account());
+
+    assertThat(settlement.collected()).isEqualByComparingTo("100000");
+    assertThat(settlement.outcome()).isEqualTo(Outcome.SETTLED);
+    assertThatThrownBy(() -> overpayments.refundOverpayment(codeOf(booked), desk.account()))
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            e -> assertThat(e.getErrorCode()).isEqualTo(PaymentErrorCode.NO_OVERPAYMENT));
+    assertThat(refundTotal(booked.id())).isEqualByComparingTo("0");
+  }
+
+  @Test
+  void refundOverpayment_shouldNeverTakeFromTheCompanysPayment() {
+    Booked booked = book(100000);
+    complete(booked);
+    long company = cashPayment(booked.id(), "500000");
+    jdbc.update(
+        "update invoices set payer = 'COMPANY' where id = (select invoice_id from payments"
+            + " where id = ?)",
+        company);
+    long patient = cashPayment(booked.id(), "130000");
+    Desk desk = deskAt(clinicOf(booked));
+
+    overpayments.refundOverpayment(codeOf(booked), desk.account());
+
+    assertThat(refundedOf(company)).isEqualByComparingTo("0");
+    assertThat(refundedOf(patient)).isEqualByComparingTo("30000");
+  }
+
+  @Test
   void refund_shouldWorkOverHttpForDeskStaffOnly() {
     Booked booked = book(100000);
     complete(booked);

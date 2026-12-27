@@ -96,9 +96,9 @@ interface PaymentRepository extends JpaRepository<Payment, Long> {
   BigDecimal receivedDeposit(Long appointmentId);
 
   /**
-   * The payments of an appointment that arrived, each with the refunds taken off it. Payments that
-   * went through VNPAY come first: their money goes back to the payer's account, the rest is handed
-   * back at the desk.
+   * The patient's payments of an appointment that arrived, each with the refunds taken off it.
+   * Payments that went through VNPAY come first: their money goes back to the payer's account, the
+   * rest is handed back at the desk.
    */
   @Query(
       """
@@ -107,6 +107,7 @@ interface PaymentRepository extends JpaRepository<Payment, Long> {
           where r.payment = p and r.status in ('PENDING', 'SUCCEEDED')))
       from Payment p
       where p.invoice.appointmentId = :appointmentId and p.status = 'SUCCEEDED'
+        and p.invoice.payer = com.se100.clinic.payment.enums.InvoicePayer.PATIENT
       order by case when p.provider = 'VNPAY' then 0 else 1 end, p.id
       """)
   List<RefundablePayment> receivedWithReturned(Long appointmentId);
