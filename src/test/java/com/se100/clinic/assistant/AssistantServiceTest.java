@@ -12,6 +12,7 @@ import com.se100.clinic.assistant.AssistantDtos.ChatRole;
 import com.se100.clinic.doctor.SpecialtyService;
 import com.se100.clinic.facility.FacilitySchedulingService;
 import com.se100.clinic.shared.error.BusinessException;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
@@ -36,6 +37,7 @@ import org.springframework.data.domain.PageImpl;
 @ExtendWith(OutputCaptureExtension.class)
 class AssistantServiceTest {
   private static final Long USER_ID = 7L;
+  private static final String ADDRESS = "203.0.113.5";
   private static final String TIMEZONE = "Asia/Ho_Chi_Minh";
   private static final ChatRequest REQUEST =
       new ChatRequest(
@@ -46,7 +48,7 @@ class AssistantServiceTest {
 
   @Test
   void chat_shouldAnswerWithTheModelReply_andNoSlotsYet() {
-    var reply = service(FakeModels.answering("Bạn nên đi khám")).chat(USER_ID, REQUEST);
+    var reply = service(FakeModels.answering("Bạn nên đi khám")).chat(USER_ID, ADDRESS, REQUEST);
 
     assertThat(reply.reply()).isEqualTo("Bạn nên đi khám");
     assertThat(reply.slots()).isEmpty();
@@ -56,7 +58,7 @@ class AssistantServiceTest {
   void chat_shouldSendTheRules_thenTheConversationInOrder() {
     var model = FakeModels.answering("ok");
 
-    service(model).chat(USER_ID, REQUEST);
+    service(model).chat(USER_ID, ADDRESS, REQUEST);
 
     List<Message> sent = model.prompts.getFirst().getInstructions();
     assertThat(sent)
@@ -74,7 +76,7 @@ class AssistantServiceTest {
     var model = FakeModels.failing();
     var greeting = new ChatRequest(List.of(new ChatMessage(ChatRole.USER, "Xin chào!")));
 
-    var reply = service(model).chat(USER_ID, greeting);
+    var reply = service(model).chat(USER_ID, ADDRESS, greeting);
 
     assertThat(reply.reply()).contains("Xin chào");
     assertThat(reply.slots()).isEmpty();
@@ -87,7 +89,7 @@ class AssistantServiceTest {
     var request =
         new ChatRequest(List.of(new ChatMessage(ChatRole.USER, "Chào bạn, tôi đau đầu gối")));
 
-    assertThat(service(model).chat(USER_ID, request).reply())
+    assertThat(service(model).chat(USER_ID, ADDRESS, request).reply())
         .isEqualTo("Bạn nên khám Cơ xương khớp");
     assertThat(model.prompts).hasSize(1);
   }
@@ -96,7 +98,7 @@ class AssistantServiceTest {
   void chat_shouldTellTheModelWhatDayItIs() {
     var model = FakeModels.answering("ok");
 
-    service(model).chat(USER_ID, REQUEST);
+    service(model).chat(USER_ID, ADDRESS, REQUEST);
 
     String today = LocalDate.now(ZoneId.of(TIMEZONE)).toString();
     assertThat(model.prompts.getFirst().getInstructions().getFirst().getText()).contains(today);
@@ -112,14 +114,15 @@ class AssistantServiceTest {
                     FakeModels.answering("from ollama").as(ProviderCode.OLLAMA)),
                 List.of(ProviderCode.GROQ, ProviderCode.OLLAMA)),
             List.of(clinicTool()),
+            unlimited(),
             TIMEZONE);
 
-    assertThat(service.chat(USER_ID, REQUEST).reply()).isEqualTo("from ollama");
+    assertThat(service.chat(USER_ID, ADDRESS, REQUEST).reply()).isEqualTo("from ollama");
   }
 
   @Test
   void chat_shouldThrowUnavailable_whenNoProviderAnswers() {
-    assertThatThrownBy(() -> service(FakeModels.failing()).chat(USER_ID, REQUEST))
+    assertThatThrownBy(() -> service(FakeModels.failing()).chat(USER_ID, ADDRESS, REQUEST))
         .isInstanceOf(BusinessException.class)
         .extracting("errorCode")
         .isEqualTo(AssistantErrorCode.ASSISTANT_UNAVAILABLE);
@@ -135,12 +138,35 @@ class AssistantServiceTest {
                 List.of(AiProvider.create(ProviderCode.GROQ, usingOneTool())),
                 List.of(ProviderCode.GROQ)),
             List.of(new ClinicTool(facilities, mock(SpecialtyService.class))),
+            unlimited(),
             TIMEZONE);
 
-    service.chat(USER_ID, REQUEST);
+    service.chat(USER_ID, ADDRESS, REQUEST);
 
     assertThat(output).contains("promptTokens=300 completionTokens=30");
     assertThat(output).doesNotContain("Tôi đau đầu gối");
+  }
+
+  @Test
+  void chat_shouldNotAskTheModel_whenTheCallerIsOverTheLimit() {
+    var model = FakeModels.answering("ok");
+    var service =
+        new AssistantService(
+            new ModelChain(List.of(model.as(ProviderCode.GROQ)), List.of(ProviderCode.GROQ)),
+            List.of(clinicTool()),
+            new AssistantRateLimiter(Clock.systemUTC(), 1, 1, 500),
+            TIMEZONE);
+    service.chat(USER_ID, ADDRESS, REQUEST);
+
+    assertThatThrownBy(() -> service.chat(USER_ID, ADDRESS, REQUEST))
+        .isInstanceOf(BusinessException.class)
+        .extracting("errorCode")
+        .isEqualTo(AssistantErrorCode.ASSISTANT_RATE_LIMITED);
+    assertThat(model.prompts).hasSize(1);
+  }
+
+  private static AssistantRateLimiter unlimited() {
+    return new AssistantRateLimiter(Clock.systemUTC(), 1000, 1000, 1000);
   }
 
   /** Asks for list_clinics first, then answers; each call reports its own token usage. */
@@ -176,6 +202,7 @@ class AssistantServiceTest {
     return new AssistantService(
         new ModelChain(List.of(model.as(ProviderCode.GROQ)), List.of(ProviderCode.GROQ)),
         List.of(clinicTool()),
+        unlimited(),
         TIMEZONE);
   }
 

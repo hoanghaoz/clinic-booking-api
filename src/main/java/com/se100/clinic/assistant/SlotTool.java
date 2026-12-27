@@ -5,6 +5,7 @@ import com.se100.clinic.appointment.BookingDtos.Availability;
 import com.se100.clinic.appointment.BookingDtos.CreateRequest;
 import com.se100.clinic.assistant.AssistantDtos.Slot;
 import com.se100.clinic.doctor.DoctorSchedulingService;
+import com.se100.clinic.facility.FacilitySchedulingService;
 import com.se100.clinic.schedule.ScheduleDtos.AvailableWindow;
 import com.se100.clinic.shared.error.BusinessException;
 import java.math.BigDecimal;
@@ -45,19 +46,23 @@ class SlotTool implements AssistantTool {
 
   private final AppointmentBookingService booking;
   private final DoctorSchedulingService doctors;
+  private final FacilitySchedulingService facilities;
   private final ZoneId zone;
 
   SlotTool(
       AppointmentBookingService booking,
       DoctorSchedulingService doctors,
+      FacilitySchedulingService facilities,
       @Value("${app.timezone}") String timezone) {
     this.booking = booking;
     this.doctors = doctors;
+    this.facilities = facilities;
     this.zone = ZoneId.of(timezone);
   }
 
+  /** {@code userId} is {@code null} for a guest, who has no entry. */
   static Map<String, Object> context(Long userId, SlotShelf shelf) {
-    return Map.of(USER_ID, userId, SHELF, shelf);
+    return userId == null ? Map.of(SHELF, shelf) : Map.of(USER_ID, userId, SHELF, shelf);
   }
 
   private String local(Instant instant) {
@@ -158,14 +163,13 @@ class SlotTool implements AssistantTool {
     }
     try {
       var found =
-          booking.available(
+          booking.availableToView(
               userId,
               clinicId,
               doctorId,
               specialtyId,
               packageId,
               serviceId,
-              null,
               from,
               to,
               AssistantTool.firstPage("workDate", "startAt"));
@@ -192,6 +196,7 @@ class SlotTool implements AssistantTool {
       UUID packageId,
       UUID serviceId) {
     Map<Long, String> names = new HashMap<>();
+    Map<Long, String> clinics = new HashMap<>();
     List<Offer> offers = new ArrayList<>();
     BigDecimal price = null;
     boolean truncated = more;
@@ -218,8 +223,10 @@ class SlotTool implements AssistantTool {
                 packageId,
                 availability.packageVersion(),
                 serviceId);
+        String clinic = clinics.computeIfAbsent(window.clinicId(), facilities::clinicName);
         var card =
-            new Slot(doctor, window.startAt(), window.endAt(), availability.price(), booking);
+            new Slot(
+                doctor, clinic, window.startAt(), window.endAt(), availability.price(), booking);
         offers.add(new Offer(shelf.keep(card), window.doctorId(), doctor, local(window.startAt())));
       }
     }

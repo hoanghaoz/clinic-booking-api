@@ -113,6 +113,11 @@ app:
   assistant:
     # Providers to try in order, e.g. deepseek,groq (also: gemini, ollama). Empty turns it off.
     providers: ${AI_PROVIDERS:}
+    # Questions allowed to the model: per guest address, per patient, and for everyone together.
+    limit:
+      guest-per-hour: ${AI_GUEST_PER_HOUR:10}
+      patient-per-hour: ${AI_PATIENT_PER_HOUR:30}
+      per-day: ${AI_PER_DAY:500}
     # DeepSeek speaks the OpenAI protocol but has no Spring AI settings of its own here.
     deepseek:
       api-key: ${DEEPSEEK_API_KEY:}

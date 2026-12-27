@@ -136,13 +136,7 @@ public class AppointmentBookingService {
       LocalDate fromDate,
       LocalDate toDate,
       Pageable pageable) {
-    if (fromDate.isAfter(toDate)) {
-      throw new BusinessException(
-          ScheduleErrorCode.INVALID_DATE_RANGE, "fromDate phải trước hoặc bằng toDate");
-    }
-    if (packagePublicId != null && servicePublicId != null) {
-      throw invalidProduct();
-    }
+    requireValidSearch(packagePublicId, servicePublicId, fromDate, toDate);
     BookingProfile patient =
         patients.forUser(userId).orElseThrow(AppointmentBookingService::profileRequired);
     patient = effectiveProfile(patient);
@@ -152,27 +146,14 @@ public class AppointmentBookingService {
     LocalDate today = now.atZone(clock.getZone()).toLocalDate();
     LocalDate first = fromDate.isBefore(today) ? today : fromDate;
     LocalDate last = toDate.isAfter(latest) ? latest : toDate;
-    Product product = null;
-    if (packagePublicId != null) {
-      product = catalog.packageForAvailability(packagePublicId);
-    } else if (servicePublicId != null) {
-      product = catalog.serviceForAvailability(servicePublicId);
-    }
+    Product product = product(packagePublicId, servicePublicId);
     int minutes = durationMinutes == null ? 20 : durationMinutes;
-    Set<Long> specialtyIds = specialtyId == null ? Set.of() : Set.of(specialtyId);
     if (product != null) {
       if (durationMinutes != null && minutes != product.durationMinutes()) {
         throw invalidProduct();
       }
       minutes = product.durationMinutes();
       requireGender(patient, product);
-      if (packagePublicId != null) {
-        if (specialtyId != null) {
-          requireSpecialty(product, specialtyId);
-        } else {
-          specialtyIds = product.specialtyIds();
-        }
-      }
       if (product.minAge() != null) {
         LocalDate minimum = patient.dateOfBirth().plusYears(product.minAge());
         first = first.isBefore(minimum) ? minimum : first;
@@ -182,6 +163,103 @@ public class AppointmentBookingService {
         last = last.isAfter(maximum) ? maximum : last;
       }
     }
+    return search(
+        doctorId,
+        clinicId,
+        specialtyIds(specialtyId, packagePublicId, product),
+        first,
+        last,
+        minutes,
+        product,
+        patient.patientClass(),
+        pageable);
+  }
+
+  /**
+   * Slots for someone who is only looking. A patient gets what {@link #available} gives. A guest,
+   * or an account with no patient profile yet, gets the standard price within the personal date
+   * limit; gender, age and restrictions are checked when booking.
+   */
+  @Transactional(readOnly = true)
+  public Page<Availability> availableToView(
+      Long userId,
+      Long clinicId,
+      Long doctorId,
+      Long specialtyId,
+      UUID packagePublicId,
+      UUID servicePublicId,
+      LocalDate fromDate,
+      LocalDate toDate,
+      Pageable pageable) {
+    if (userId != null && patients.forUser(userId).isPresent()) {
+      return available(
+          userId,
+          clinicId,
+          doctorId,
+          specialtyId,
+          packagePublicId,
+          servicePublicId,
+          null,
+          fromDate,
+          toDate,
+          pageable);
+    }
+    requireValidSearch(packagePublicId, servicePublicId, fromDate, toDate);
+    LocalDate today = LocalDate.now(clock);
+    LocalDate latest = today.plusDays(PERSONAL_ADVANCE_DAYS);
+    Product product = product(packagePublicId, servicePublicId);
+    return search(
+        doctorId,
+        clinicId,
+        specialtyIds(specialtyId, packagePublicId, product),
+        fromDate.isBefore(today) ? today : fromDate,
+        toDate.isAfter(latest) ? latest : toDate,
+        product == null ? 20 : product.durationMinutes(),
+        product,
+        PatientClass.PERSONAL,
+        pageable);
+  }
+
+  private static void requireValidSearch(
+      UUID packagePublicId, UUID servicePublicId, LocalDate fromDate, LocalDate toDate) {
+    if (fromDate.isAfter(toDate)) {
+      throw new BusinessException(
+          ScheduleErrorCode.INVALID_DATE_RANGE, "fromDate phải trước hoặc bằng toDate");
+    }
+    if (packagePublicId != null && servicePublicId != null) {
+      throw invalidProduct();
+    }
+  }
+
+  private Product product(UUID packagePublicId, UUID servicePublicId) {
+    if (packagePublicId != null) {
+      return catalog.packageForAvailability(packagePublicId);
+    }
+    return servicePublicId == null ? null : catalog.serviceForAvailability(servicePublicId);
+  }
+
+  /** The asked specialty, or the ones a package is linked to when none is asked. */
+  private static Set<Long> specialtyIds(Long specialtyId, UUID packagePublicId, Product product) {
+    if (packagePublicId == null) {
+      return specialtyId == null ? Set.of() : Set.of(specialtyId);
+    }
+    if (specialtyId == null) {
+      return product.specialtyIds();
+    }
+    requireSpecialty(product, specialtyId);
+    return Set.of(specialtyId);
+  }
+
+  private Page<Availability> search(
+      Long doctorId,
+      Long clinicId,
+      Set<Long> specialtyIds,
+      LocalDate first,
+      LocalDate last,
+      int minutes,
+      Product product,
+      PatientClass priceClass,
+      Pageable pageable) {
     if (minutes != 20 && minutes != 30) {
       throw new BusinessException(
           ScheduleErrorCode.INVALID_CAPACITY, "Thời lượng khám phải là 20 hoặc 30 phút");
@@ -193,8 +271,6 @@ public class AppointmentBookingService {
     if (activeSpecialties.isEmpty()) {
       return Page.empty(pageable);
     }
-    Product quote = product;
-    BookingProfile pricedPatient = patient;
     return availability
         .findForSpecialties(doctorId, clinicId, activeSpecialties, first, last, minutes, pageable)
         .map(
@@ -203,10 +279,8 @@ public class AppointmentBookingService {
                     item.schedule(),
                     item.windows(),
                     item.full(),
-                    quote == null ? null : quote.version(),
-                    quote == null
-                        ? null
-                        : pricing.individualPrice(pricedPatient.patientClass(), quote.price())));
+                    product == null ? null : product.version(),
+                    product == null ? null : pricing.individualPrice(priceClass, product.price())));
   }
 
   @Transactional

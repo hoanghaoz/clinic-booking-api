@@ -1,6 +1,7 @@
 package com.se100.clinic.appointment;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.google.zxing.BinaryBitmap;
 import com.google.zxing.DecodeHintType;
@@ -17,6 +18,7 @@ import com.se100.clinic.schedule.ScheduleService;
 import java.io.ByteArrayInputStream;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
@@ -28,6 +30,8 @@ import javax.imageio.ImageIO;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -189,6 +193,78 @@ class AppointmentBookingIntegrationTest extends AbstractIntegrationTest {
         patient, day30, insertPackage("OPENING", "BOTH", 90, null), "BOOKING_PRODUCT_INELIGIBLE");
     assertThat(request(HttpMethod.POST, BASE, patient, request30).getStatusCode().value())
         .isEqualTo(201);
+  }
+
+  /** What the assistant shows before anyone signs in: standard price, the personal date limit. */
+  @Test
+  void aViewerWithoutAPatientProfileSeesStandardSlotsWithinThirtyDays() {
+    var data = ScheduleTestData.create(jdbc);
+    UUID service = insertService(20);
+    var day30 = morning(data, data.workDate().minusDays(7).plusDays(30), 12, 8);
+    var day31 = morning(data, day30.workDate().plusDays(1), 12, 8);
+    Long noProfile = viewer();
+
+    for (Long userId : Arrays.asList(null, noProfile)) {
+      var found =
+          booking.availableToView(
+              userId,
+              data.clinicId(),
+              null,
+              data.specialtyId(),
+              null,
+              service,
+              day30.workDate(),
+              day31.workDate(),
+              PageRequest.of(0, 20));
+
+      assertThat(found.getContent())
+          .singleElement()
+          .satisfies(
+              day -> {
+                assertThat(day.schedule().publicId()).isEqualTo(day30.publicId());
+                assertThat(day.windows()).isNotEmpty();
+                assertThat(day.price()).isEqualByComparingTo("100000");
+              });
+    }
+  }
+
+  @Test
+  void eligibilityIsCheckedForAPatientButNotForAGuest() {
+    var data = ScheduleTestData.create(jdbc);
+    var day = morning(data, data.workDate(), 12, 8);
+    UUID forWomen = insertPackage("OPENING", "FEMALE", null, null);
+    var links =
+        request(
+            HttpMethod.PUT,
+            "/api/v1/medical-packages/" + forWomen + "/specialties",
+            token("ADMIN", null),
+            Map.of("specialtyIds", List.of(data.specialtyId())));
+    assertThat(links.getStatusCode().value()).isEqualTo(200);
+    Long man = viewer();
+    jdbc.update("update patients set user_id = ? where id = ?", man, data.patientId());
+
+    assertThat(viewPackage(null, data, forWomen, day.workDate()).getContent()).hasSize(1);
+    assertThatThrownBy(() -> viewPackage(man, data, forWomen, day.workDate()))
+        .extracting("errorCode")
+        .isEqualTo(BookingErrorCode.BOOKING_PRODUCT_INELIGIBLE);
+  }
+
+  private Long viewer() {
+    return ScheduleTestData.user(jdbc, "view_" + UUID.randomUUID(), "test-password", "PATIENT");
+  }
+
+  private Page<BookingDtos.Availability> viewPackage(
+      Long userId, ScheduleTestData data, UUID packageId, LocalDate date) {
+    return booking.availableToView(
+        userId,
+        data.clinicId(),
+        null,
+        data.specialtyId(),
+        packageId,
+        null,
+        date,
+        date,
+        PageRequest.of(0, 20));
   }
 
   @Test

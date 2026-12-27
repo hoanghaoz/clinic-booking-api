@@ -243,7 +243,7 @@ Tên package là cột đầu. Danh sách endpoint đầy đủ xem ở Swagger 
 | `company` | Doanh nghiệp, hợp đồng, nhập danh sách khám, xếp lịch HR, tiến độ khám theo hợp đồng | [Company API](docs/company-api.md) |
 | `notification` | Email + in-app (không dùng Zalo/SMS), hộp thư, bật/tắt thông báo theo kênh | Chạy được. Mới gửi xác nhận lịch, nhắc lịch (24 giờ và 2 giờ), bác sĩ nghỉ, lời mời từ danh sách chờ, thẻ sắp hết hạn, khóa đặt lịch |
 | `outbox` | Ghi message cùng transaction rồi gửi sang RabbitMQ, thử lại khi lỗi | Dùng cho thông báo xác nhận lịch, nhắc lịch và bác sĩ nghỉ |
-| `assistant` | Trợ lý AI hỏi đáp và gợi ý giờ trống | Có API chat, tắt khi `AI_PROVIDERS` để trống (nhận `deepseek`, `groq`, `ollama`, `gemini`). Chưa chạy với AI thật |
+| `assistant` | Trợ lý AI hỏi đáp và gợi ý giờ trống | Có API chat cho khách và bệnh nhân, có giới hạn lượt hỏi; tắt khi `AI_PROVIDERS` để trống (nhận `deepseek`, `groq`, `ollama`, `gemini`) |
 | `reporting` | Báo cáo thống kê cho quản trị, xuất Excel/PDF | [API báo cáo](docs/reporting-api.md) (REP-01–06) |
 | `metric` | Đếm job lỗi, backlog outbox và hoàn tiền cho Prometheus | Cấu hình ở [`monitoring/`](monitoring/) |
 | `shared` | Response wrapper, phân trang, exception/mã lỗi, audit base entity, kiểu dùng chung | **Đầy đủ, nền tảng** |

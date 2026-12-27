@@ -102,7 +102,9 @@ class ClinicToolIntegrationTest extends AbstractIntegrationTest {
 
     var response =
         assistant.chat(
-            USER_ID, new ChatRequest(List.of(new ChatMessage(ChatRole.USER, "Gói này?"))));
+            USER_ID,
+            "203.0.113.5",
+            new ChatRequest(List.of(new ChatMessage(ChatRole.USER, "Gói này?"))));
 
     assertThat(response.reply()).isEqualTo("done");
     assertThat(REQUESTS).hasSize(2);
@@ -113,7 +115,9 @@ class ClinicToolIntegrationTest extends AbstractIntegrationTest {
   void chat_shouldOfferEveryTool() {
     var response =
         assistant.chat(
-            USER_ID, new ChatRequest(List.of(new ChatMessage(ChatRole.USER, "Có khoa nào?"))));
+            USER_ID,
+            "203.0.113.5",
+            new ChatRequest(List.of(new ChatMessage(ChatRole.USER, "Có khoa nào?"))));
 
     assertThat(response.reply()).isEqualTo("done");
     assertThat(REQUESTS.getFirst())
