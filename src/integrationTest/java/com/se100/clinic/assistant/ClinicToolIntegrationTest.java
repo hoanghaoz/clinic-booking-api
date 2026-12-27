@@ -58,6 +58,9 @@ class ClinicToolIntegrationTest extends AbstractIntegrationTest {
     registry.add("app.assistant.gemini-base-url", () -> url);
     registry.add("spring.ai.google.genai.api-key", () -> "test-gemini-key");
     registry.add("spring.ai.google.genai.chat.model", () -> "test-model");
+    registry.add("app.assistant.deepseek.base-url", () -> url + "/deepseek");
+    registry.add("app.assistant.deepseek.api-key", () -> "test-deepseek-key");
+    registry.add("app.assistant.deepseek.model", () -> "test-model");
   }
 
   @BeforeEach
@@ -190,8 +193,9 @@ class ClinicToolIntegrationTest extends AbstractIntegrationTest {
                 + arguments.replace("\"", "\\\"")
                 + "\"}}]"
             : "\"content\":\"done\"";
-    // Like Groq's reasoning models, which add their reasoning unless asked not to.
-    if (!request.contains("\"include_reasoning\":false")) {
+    // Like Groq's and DeepSeek's reasoning models, which add their reasoning unless asked not to.
+    if (!request.contains("\"include_reasoning\":false")
+        && !request.contains("\"thinking\":{\"type\":\"disabled\"}")) {
       message = "\"reasoning\":\"thinking\"," + message;
     }
     return "{\"id\":\"c\",\"object\":\"chat.completion\",\"created\":1,\"model\":\"test-model\","

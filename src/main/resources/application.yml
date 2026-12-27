@@ -111,8 +111,13 @@ spring:
 
 app:
   assistant:
-    # Providers to try in order, e.g. groq,ollama (also: gemini). Empty turns the assistant off.
+    # Providers to try in order, e.g. deepseek,groq (also: gemini, ollama). Empty turns it off.
     providers: ${AI_PROVIDERS:}
+    # DeepSeek speaks the OpenAI protocol but has no Spring AI settings of its own here.
+    deepseek:
+      api-key: ${DEEPSEEK_API_KEY:}
+      base-url: ${DEEPSEEK_BASE_URL:https://api.deepseek.com}
+      model: ${DEEPSEEK_MODEL:deepseek-flash}
   security:
     jwt:
       enabled: ${JWT_ENABLED:false}
