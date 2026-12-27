@@ -1,6 +1,8 @@
 package com.se100.clinic.payment;
 
+import com.se100.clinic.payment.PaymentDtos.CancelRequest;
 import com.se100.clinic.payment.PaymentDtos.CollectRequest;
+import com.se100.clinic.payment.PaymentDtos.LedgerPayment;
 import com.se100.clinic.payment.PaymentDtos.LedgerRefund;
 import com.se100.clinic.payment.PaymentDtos.Receipt;
 import com.se100.clinic.shared.api.ApiDocs;
@@ -20,11 +22,15 @@ import java.net.URI;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.CacheControl;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -71,6 +77,61 @@ class CounterPaymentController {
     return ResponseEntity.created(URI.create("/api/v1/payments/appointments/" + code + "/ledger"))
         .cacheControl(CacheControl.noStore())
         .body(ApiResult.of(receipt));
+  }
+
+  @PostMapping("/collections/{paymentPublicId}/cancel")
+  @Operation(
+      summary = "Hủy một khoản thu tại quầy ghi nhầm",
+      description = "Khoản thu vẫn còn trong sổ với người hủy và lý do; số tiền trở lại phải thu.")
+  @ApiResponse(responseCode = "200", description = "Đã hủy", useReturnTypeSchema = true)
+  @ApiResponse(
+      responseCode = "403",
+      description = "FORBIDDEN — nhân viên không được phân công tại cơ sở của lịch hẹn",
+      content =
+          @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.ERROR_SCHEMA)))
+  @ApiResponse(
+      responseCode = "404",
+      description = "APPOINTMENT_NOT_FOUND hoặc PAYMENT_NOT_FOUND",
+      content =
+          @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.ERROR_SCHEMA)))
+  @ApiResponse(
+      responseCode = "409",
+      description = "PAYMENT_NOT_CANCELLABLE — không phải thu tại quầy, đã hủy hoặc đã hoàn tiền",
+      content =
+          @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.ERROR_SCHEMA)))
+  ResponseEntity<ApiResult<LedgerPayment>> cancel(
+      @AuthenticationPrincipal Jwt jwt,
+      @PathVariable @NotBlank @Size(max = 40) String code,
+      @PathVariable UUID paymentPublicId,
+      @Valid @RequestBody CancelRequest request) {
+    return ResponseEntity.ok()
+        .cacheControl(CacheControl.noStore())
+        .body(ApiResult.of(counter.cancel(code, account(jwt), paymentPublicId, request.reason())));
+  }
+
+  @GetMapping("/collections/{paymentPublicId}/receipt")
+  @Operation(summary = "Tải phiếu thu (PDF) của một khoản đã thu")
+  @ApiResponse(
+      responseCode = "200",
+      description = "File PDF",
+      content = @Content(mediaType = "application/pdf"))
+  @ApiResponse(
+      responseCode = "409",
+      description = "PAYMENT_NOT_RECEIVED — chưa thu được tiền hoặc đã hủy",
+      content =
+          @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.ERROR_SCHEMA)))
+  ResponseEntity<byte[]> receipt(
+      @AuthenticationPrincipal Jwt jwt,
+      @PathVariable @NotBlank @Size(max = 40) String code,
+      @PathVariable UUID paymentPublicId) {
+    var file = counter.receipt(code, account(jwt), paymentPublicId);
+    return ResponseEntity.ok()
+        .cacheControl(CacheControl.noStore())
+        .contentType(MediaType.APPLICATION_PDF)
+        .header(
+            HttpHeaders.CONTENT_DISPOSITION,
+            ContentDisposition.attachment().filename(file.fileName()).build().toString())
+        .body(file.content());
   }
 
   @PostMapping("/refunds/{refundPublicId}/confirm")

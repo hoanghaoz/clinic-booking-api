@@ -1,5 +1,6 @@
 package com.se100.clinic.payment;
 
+import com.se100.clinic.payment.CompanyInvoiceDtos.CancelTransferRequest;
 import com.se100.clinic.payment.CompanyInvoiceDtos.CompanyTransfer;
 import com.se100.clinic.payment.CompanyInvoiceDtos.CompanyTransferRequest;
 import com.se100.clinic.payment.CompanyInvoiceDtos.UnpaidInvoice;
@@ -46,7 +47,8 @@ public class CompanyInvoiceService {
    * report that follows payments to invoices sees it.
    */
   @Transactional
-  public CompanyTransfer recordTransfer(Long contractId, CompanyTransferRequest request) {
+  public CompanyTransfer recordTransfer(
+      Long contractId, CompanyTransferRequest request, Long userId) {
     List<Invoice> chosen = invoices.lockOfContract(contractId, request.invoicePublicIds());
     if (chosen.size() != request.invoicePublicIds().size()) {
       throw new NotFoundException(
@@ -64,13 +66,35 @@ public class CompanyInvoiceService {
       throw new ConflictException(
           PaymentErrorCode.AMOUNT_MISMATCH, "Số tiền không khớp với tổng các hóa đơn đã chọn");
     }
+    String bankReference = request.bankReference().strip();
+    // Cancelling goes by this reference, so it has to name one transfer.
+    if (payments.existsByInvoiceContractIdAndProviderReferenceAndProviderIsNullAndStatus(
+        contractId, bankReference, TransactionStatus.SUCCEEDED)) {
+      throw new ConflictException(
+          PaymentErrorCode.BANK_REFERENCE_USED, "Mã giao dịch này đã được ghi nhận cho hợp đồng");
+    }
     Instant now = clock.instant();
     List<Payment> recorded =
-        chosen.stream()
-            .map(invoice -> payment(invoice, request.bankReference().strip(), now))
-            .toList();
+        chosen.stream().map(invoice -> payment(invoice, bankReference, now)).toList();
+    recorded.forEach(payment -> payment.setRecordedByUserId(userId));
     payments.saveAll(recorded);
     return new CompanyTransfer(total, recorded.stream().map(Payment::getReceiptCode).toList());
+  }
+
+  /** Cancels a transfer recorded by mistake; its invoices are unpaid again. */
+  @Transactional
+  public CompanyTransfer cancelTransfer(
+      Long contractId, CancelTransferRequest request, Long userId) {
+    List<Payment> recorded = payments.lockTransfer(contractId, request.bankReference().strip());
+    if (recorded.isEmpty()) {
+      throw new NotFoundException(
+          PaymentErrorCode.TRANSFER_NOT_FOUND, "Không tìm thấy lần chuyển khoản mang mã này");
+    }
+    Instant now = clock.instant();
+    recorded.forEach(payment -> payment.cancel(userId, request.reason().strip(), now));
+    return new CompanyTransfer(
+        recorded.stream().map(Payment::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add),
+        recorded.stream().map(Payment::getReceiptCode).toList());
   }
 
   private static Payment payment(Invoice invoice, String bankReference, Instant now) {

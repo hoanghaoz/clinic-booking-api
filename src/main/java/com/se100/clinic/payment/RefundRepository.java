@@ -3,6 +3,7 @@ package com.se100.clinic.payment;
 import com.se100.clinic.payment.enums.TransactionStatus;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -125,4 +126,6 @@ interface RefundRepository extends JpaRepository<Refund, Long> {
       where r.id = :id and r.status = 'PENDING' and (r.provider is null or r.provider <> 'VNPAY')
       """)
   int confirmHandedBack(Long id, Long staffId, Instant at);
+
+  boolean existsByPaymentIdAndStatusIn(Long paymentId, Collection<TransactionStatus> statuses);
 }

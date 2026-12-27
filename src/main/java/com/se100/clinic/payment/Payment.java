@@ -84,6 +84,19 @@ class Payment {
   @Column(name = "paid_at", columnDefinition = "timestamptz")
   private Instant paidAt;
 
+  /** The account that recorded this by hand, when it is not desk staff. */
+  @Column(name = "recorded_by_user_id")
+  private Long recordedByUserId;
+
+  @Column(name = "cancelled_at", columnDefinition = "timestamptz")
+  private Instant cancelledAt;
+
+  @Column(name = "cancelled_by_user_id")
+  private Long cancelledByUserId;
+
+  @Column(name = "cancel_reason", columnDefinition = "text")
+  private String cancelReason;
+
   /** The exact text sent as {@code vnp_CreateDate}; the query and refund APIs need it again. */
   @Column(name = "vnp_create_date", length = 14, updatable = false)
   private String vnpCreateDate;
@@ -112,6 +125,22 @@ class Payment {
       updatable = false,
       columnDefinition = "timestamptz")
   private Instant createdAt;
+
+  /** Money a staff member recorded at the desk; a gateway's payment is never one. */
+  boolean takenAtDesk() {
+    return provider == null && receivedByStaffId != null;
+  }
+
+  /** Cancels money recorded by mistake. The row stays, with who did it and why. */
+  void cancel(Long userId, String reason, Instant at) {
+    if (status != TransactionStatus.SUCCEEDED || provider != null) {
+      throw new IllegalStateException("Only money recorded by hand can be cancelled");
+    }
+    status = TransactionStatus.CANCELLED;
+    cancelledByUserId = userId;
+    cancelReason = reason;
+    cancelledAt = at;
+  }
 
   /** Whether {@code sent}, an amount as VNPAY writes it (times 100), is this payment's amount. */
   boolean matchesVnpayAmount(String sent) {

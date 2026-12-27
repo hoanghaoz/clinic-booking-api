@@ -11,8 +11,10 @@ import com.se100.clinic.payment.enums.PaymentMethod;
 import com.se100.clinic.payment.enums.RefundReason;
 import com.se100.clinic.payment.enums.TransactionStatus;
 import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
@@ -123,6 +125,10 @@ public final class PaymentDtos {
           @Schema(description = "Phải đúng bằng collectNow.amount")
           BigDecimal amount) {}
 
+  public record CancelRequest(
+      @NotBlank(message = "Hãy nhập lý do hủy") @Size(max = 500, message = "Lý do tối đa 500 ký tự")
+          String reason) {}
+
   @Schema(
       requiredProperties = {
         "paymentPublicId",
@@ -199,7 +205,9 @@ public final class PaymentDtos {
       PaymentMethod method,
       BigDecimal amount,
       TransactionStatus status,
-      Instant paidAt) {}
+      Instant paidAt,
+      @Schema(description = "Khoản thu tại quầy có thể hủy nếu ghi nhầm") boolean cancellable,
+      @Schema(description = "Lý do hủy, null nếu chưa bị hủy tay") String cancelReason) {}
 
   @Schema(requiredProperties = {"publicId", "code", "receiptCode", "reason", "amount"})
   public record LedgerRefund(

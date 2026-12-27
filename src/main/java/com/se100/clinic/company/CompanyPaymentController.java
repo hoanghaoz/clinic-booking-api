@@ -1,5 +1,6 @@
 package com.se100.clinic.company;
 
+import com.se100.clinic.payment.CompanyInvoiceDtos.CancelTransferRequest;
 import com.se100.clinic.payment.CompanyInvoiceDtos.CompanyTransfer;
 import com.se100.clinic.payment.CompanyInvoiceDtos.CompanyTransferRequest;
 import com.se100.clinic.payment.CompanyInvoiceDtos.UnpaidInvoice;
@@ -14,7 +15,6 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.CacheControl;
@@ -28,7 +28,6 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-@Slf4j
 @RestController
 @RequestMapping("/api/v1/companies/{companyId}/contracts/{contractId}")
 @PreAuthorize("hasRole('ADMIN')")
@@ -55,23 +54,37 @@ class CompanyPaymentController {
   @PostMapping("/payments")
   @Operation(
       summary = "Ghi nhận một lần chuyển khoản của doanh nghiệp cho nhiều hóa đơn",
-      description = "Số tiền phải đúng bằng tổng các hóa đơn đã chọn. Chưa có thao tác hủy.")
+      description = "Số tiền phải đúng bằng tổng các hóa đơn đã chọn.")
   ResponseEntity<ApiResult<CompanyTransfer>> pay(
       @PathVariable UUID companyId,
       @PathVariable UUID contractId,
       @Valid @RequestBody CompanyTransferRequest request,
       Authentication auth) {
     Long contract = contract(companyId, contractId, auth);
-    CompanyTransfer transfer = invoices.recordTransfer(contract, request);
-    log.info(
-        "Company transfer of {} recorded for contract {} by account {}",
-        transfer.amount(),
-        contractId,
-        companies.actor(auth.getName()).userId());
+    CompanyTransfer transfer =
+        invoices.recordTransfer(contract, request, companies.actor(auth.getName()).userId());
     return ResponseEntity.created(
             URI.create("/api/v1/companies/" + companyId + "/contracts/" + contractId + "/progress"))
         .cacheControl(CacheControl.noStore())
         .body(ApiResult.of(transfer));
+  }
+
+  @PostMapping("/payments/cancel")
+  @Operation(
+      summary = "Hủy một lần chuyển khoản ghi nhầm theo mã giao dịch",
+      description = "Mọi hóa đơn của lần đó trở lại chưa trả; người hủy và lý do được lưu.")
+  ResponseEntity<ApiResult<CompanyTransfer>> cancel(
+      @PathVariable UUID companyId,
+      @PathVariable UUID contractId,
+      @Valid @RequestBody CancelTransferRequest request,
+      Authentication auth) {
+    Long contract = contract(companyId, contractId, auth);
+    return ResponseEntity.ok()
+        .cacheControl(CacheControl.noStore())
+        .body(
+            ApiResult.of(
+                invoices.cancelTransfer(
+                    contract, request, companies.actor(auth.getName()).userId())));
   }
 
   /** The internal id of the contract, after checking it belongs to the company. */

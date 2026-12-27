@@ -123,6 +123,66 @@ class CompanyInvoicePaymentIntegrationTest extends AbstractPaymentIntegrationTes
         .isEqualByComparingTo("350000");
     assertThat(new BigDecimal(progress.get("paidAmount").toString()))
         .isEqualByComparingTo("100000");
+    var report =
+        data(
+            request(
+                HttpMethod.GET,
+                "/api/v1/reports/REP_05?contractId=" + contract.publicId(),
+                admin,
+                null));
+    Map<?, ?> row = (Map<?, ?>) ((List<?>) report.get("rows")).getFirst();
+    assertThat(new BigDecimal(row.get("paidAmount").toString())).isEqualByComparingTo("100000");
+  }
+
+  @Test
+  void cancelTransfer_shouldPutEveryInvoiceOfItBackOnTheUnpaidList() {
+    Contract contract = contract();
+    UUID first = invoice(contract, "100000", "ISSUED");
+    UUID second = invoice(contract, "250000", "ISSUED");
+    long adminId = user("ADMIN");
+    String admin = tokenOf(adminId);
+    pay(contract, admin, List.of(first, second), "350000", "FT9");
+    assertThat(payments(contract))
+        .allSatisfy(p -> assertThat(p.get("recorded_by_user_id")).isEqualTo(adminId));
+
+    var response = cancelTransfer(contract, admin, "FT9");
+
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+    assertThat(new BigDecimal(data(response).get("amount").toString()))
+        .isEqualByComparingTo("350000");
+    assertThat(unpaid(contract, admin)).containsExactly(first, second);
+    assertThat(payments(contract))
+        .allSatisfy(
+            p -> {
+              assertThat(p.get("status")).isEqualTo("CANCELLED");
+              assertThat(p.get("cancelled_by_user_id")).isEqualTo(adminId);
+              assertThat(p.get("cancel_reason")).isEqualTo("Nhập nhầm");
+            });
+    assertThat(cancelTransfer(contract, admin, "FT9").getBody().get("code"))
+        .isEqualTo("TRANSFER_NOT_FOUND");
+  }
+
+  @Test
+  void payContract_shouldRefuseABankReferenceAlreadyRecordedForTheContract() {
+    Contract contract = contract();
+    UUID first = invoice(contract, "100000", "ISSUED");
+    UUID second = invoice(contract, "100000", "ISSUED");
+    String admin = tokenOf(user("ADMIN"));
+    pay(contract, admin, List.of(first), "100000", "FT7");
+
+    var response = pay(contract, admin, List.of(second), "100000", "FT7");
+
+    assertThat(response.getBody().get("code")).isEqualTo("BANK_REFERENCE_USED");
+    assertThat(payments(contract)).hasSize(1);
+  }
+
+  private ResponseEntity<Map<String, Object>> cancelTransfer(
+      Contract contract, String token, String reference) {
+    return request(
+        HttpMethod.POST,
+        contract.path() + "/payments/cancel",
+        token,
+        Map.of("bankReference", reference, "reason", "Nhập nhầm"));
   }
 
   @Test

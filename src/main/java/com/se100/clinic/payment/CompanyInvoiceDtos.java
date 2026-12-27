@@ -32,6 +32,13 @@ public final class CompanyInvoiceDtos {
           @Size(max = 150, message = "Mã giao dịch tối đa 150 ký tự")
           String bankReference) {}
 
+  public record CancelTransferRequest(
+      @NotBlank(message = "Hãy nhập mã giao dịch ngân hàng")
+          @Size(max = 150, message = "Mã giao dịch tối đa 150 ký tự")
+          String bankReference,
+      @NotBlank(message = "Hãy nhập lý do hủy") @Size(max = 500, message = "Lý do tối đa 500 ký tự")
+          String reason) {}
+
   @Schema(requiredProperties = {"amount", "receiptCodes"})
   public record CompanyTransfer(
       BigDecimal amount,

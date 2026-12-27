@@ -1,6 +1,7 @@
 package com.se100.clinic.payment;
 
 import com.se100.clinic.payment.enums.TransactionStatus;
+import jakarta.persistence.LockModeType;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Collection;
@@ -9,6 +10,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 
@@ -123,4 +125,23 @@ interface PaymentRepository extends JpaRepository<Payment, Long> {
   List<Payment> findAllOfAppointment(Long appointmentId);
 
   boolean existsByInvoiceInAndStatus(Collection<Invoice> invoices, TransactionStatus status);
+
+  /**
+   * The payments one company transfer paid for a contract, locked so two cancellations cannot both
+   * count them.
+   */
+  @Lock(LockModeType.PESSIMISTIC_WRITE)
+  @Query(
+      """
+      select p from Payment p
+      where p.invoice.contractId = :contractId
+        and p.invoice.payer = com.se100.clinic.payment.enums.InvoicePayer.COMPANY
+        and p.providerReference = :bankReference and p.provider is null
+        and p.status = 'SUCCEEDED'
+      order by p.id
+      """)
+  List<Payment> lockTransfer(Long contractId, String bankReference);
+
+  boolean existsByInvoiceContractIdAndProviderReferenceAndProviderIsNullAndStatus(
+      Long contractId, String providerReference, TransactionStatus status);
 }

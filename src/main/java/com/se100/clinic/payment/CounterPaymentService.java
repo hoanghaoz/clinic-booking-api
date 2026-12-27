@@ -4,9 +4,14 @@ import com.se100.clinic.appointment.AppointmentDepositService;
 import com.se100.clinic.appointment.AppointmentDepositService.CounterAppointment;
 import com.se100.clinic.appointment.AppointmentDepositService.LockedCounterAppointment;
 import com.se100.clinic.appointment.enums.AppointmentStatus;
+import com.se100.clinic.auth.AuthDtos.AccountIdentity;
+import com.se100.clinic.auth.AuthenticatedUserService;
+import com.se100.clinic.employee.StaffService;
+import com.se100.clinic.facility.FacilitySchedulingService;
 import com.se100.clinic.patient.PatientBookingService;
 import com.se100.clinic.payment.PaymentDtos.CollectNow;
 import com.se100.clinic.payment.PaymentDtos.CollectRequest;
+import com.se100.clinic.payment.PaymentDtos.LedgerPayment;
 import com.se100.clinic.payment.PaymentDtos.LedgerRefund;
 import com.se100.clinic.payment.PaymentDtos.Receipt;
 import com.se100.clinic.payment.enums.InvoiceStatus;
@@ -20,6 +25,7 @@ import com.se100.clinic.shared.error.NotFoundException;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.Locale;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -37,6 +43,9 @@ class CounterPaymentService {
   private final PatientBookingService patients;
   private final SettlementService settlements;
   private final DeskAccess desk;
+  private final AuthenticatedUserService users;
+  private final FacilitySchedulingService facilities;
+  private final StaffService staff;
   private final PatientInvoices patientInvoices;
   private final PaymentRepository payments;
   private final RefundRepository refunds;
@@ -128,6 +137,74 @@ class CounterPaymentService {
     }
     return LedgerService.line(
         refunds.findOfAppointment(refundPublicId, appointment.id()).orElseThrow());
+  }
+
+  /**
+   * Cancels a payment the desk recorded by mistake. The appointment is locked, so no refund of it
+   * is being worked out meanwhile. A deposit cancelled this way leaves a confirmed appointment
+   * confirmed, with the deposit due again.
+   */
+  @Transactional
+  LedgerPayment cancel(
+      String appointmentCode, UUID userPublicId, UUID paymentPublicId, String reason) {
+    LockedCounterAppointment appointment = appointments.lockForCounter(appointmentCode);
+    desk.requireStaffAt(userPublicId, appointment.clinicId());
+    Payment payment = paymentOf(appointment.id(), paymentPublicId);
+    if (!payment.takenAtDesk()
+        || payment.getStatus() != TransactionStatus.SUCCEEDED
+        || refunds.existsByPaymentIdAndStatusIn(payment.getId(), LedgerService.OPEN_REFUND)) {
+      throw new ConflictException(
+          PaymentErrorCode.PAYMENT_NOT_CANCELLABLE,
+          "Chỉ hủy được khoản thu tại quầy chưa hủy và chưa hoàn tiền");
+    }
+    payment.cancel(accountId(userPublicId), reason.strip(), clock.instant());
+    return LedgerService.line(payment, false);
+  }
+
+  /** The receipt of money that was received, online or at the desk. */
+  @Transactional(readOnly = true)
+  ReceiptFile receipt(String appointmentCode, UUID userPublicId, UUID paymentPublicId) {
+    CounterAppointment appointment = appointments.findForCounter(appointmentCode);
+    desk.requireStaffAt(userPublicId, appointment.clinicId());
+    Payment payment = paymentOf(appointment.id(), paymentPublicId);
+    if (payment.getStatus() != TransactionStatus.SUCCEEDED) {
+      throw new ConflictException(
+          PaymentErrorCode.PAYMENT_NOT_RECEIVED, "Giao dịch này chưa thu được tiền hoặc đã hủy");
+    }
+    Long staffId = payment.getReceivedByStaffId();
+    byte[] pdf =
+        ReceiptPdf.render(
+            new ReceiptPdf.Receipt(
+                payment.getReceiptCode(),
+                payment.getInvoice().getCode(),
+                appointmentCode.strip().toUpperCase(Locale.ROOT),
+                facilities.clinicName(appointment.clinicId()),
+                payment.getInvoice().getBuyerNameSnapshot(),
+                payment.getMethod(),
+                payment.getAmount(),
+                payment.getPaidAt(),
+                staffId == null ? null : staff.nameOf(staffId).orElse(null)));
+    return new ReceiptFile(payment.getReceiptCode() + ".pdf", pdf);
+  }
+
+  /** A receipt ready to download. */
+  record ReceiptFile(String fileName, byte[] content) {}
+
+  private Payment paymentOf(Long appointmentId, UUID paymentPublicId) {
+    return payments
+        .findByPublicId(paymentPublicId)
+        .filter(p -> p.getInvoice().getAppointmentId().equals(appointmentId))
+        .orElseThrow(
+            () ->
+                new NotFoundException(
+                    PaymentErrorCode.PAYMENT_NOT_FOUND, "Không tìm thấy giao dịch"));
+  }
+
+  private Long accountId(UUID publicId) {
+    return users
+        .identityForSubject(publicId.toString())
+        .map(AccountIdentity::userId)
+        .orElseThrow(() -> new BusinessException(CommonErrorCode.AUTH_REQUIRED, "Cần đăng nhập"));
   }
 
   private static void requireCollectable(LockedCounterAppointment appointment) {
