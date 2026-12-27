@@ -274,3 +274,13 @@ Hợp đồng và luồng chi tiết ở [`docs/booking-api.md`](../booking-api.
 - **Còn mở:** chưa biết sandbox trả bản ghi hoàn thế nào khi hỏi về giao dịch gốc (loại, trạng thái, số
   tiền có nhân 100 không); kiểm ở task chạy sandbox.
 
+### 23. SePay chạy cạnh VNPAY, chỉ cho tiền cọc, hoàn tiền làm tay
+
+- **Quyết định:** thu cọc bằng tiền thật qua VietQR; SePay báo biến động số dư bằng webhook ký HMAC.
+  Dùng chung bảng `payments` và `VnpaySettlementService`. Chỉ tự xác nhận khi đúng tài khoản, mã và số
+  tiền. Không kiểm tuổi của `X-SePay-Timestamp`: SePay không nói có ký lại khi gửi lại hay không, và gửi
+  lặp không đổi gì vì mỗi lần thanh toán chỉ được ghi nhận một lần.
+- **Lý do:** tài khoản cá nhân dùng được, không cần đăng ký đơn vị bán hàng. API hoàn tiền của SePay chỉ
+  hỗ trợ tài khoản doanh nghiệp VietinBank nên khoản hoàn phải chuyển tay.
+- **Còn thiếu:** job đối soát, màn hình đánh dấu đã hoàn, ghi nhận khoản chuyển sai hoặc thừa vào cơ sở
+  dữ liệu (hiện chỉ log).

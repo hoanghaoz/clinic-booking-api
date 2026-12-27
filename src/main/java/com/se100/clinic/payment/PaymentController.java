@@ -5,6 +5,7 @@ import com.se100.clinic.auth.AuthenticatedUserService;
 import com.se100.clinic.payment.PaymentDtos.PaymentView;
 import com.se100.clinic.payment.PaymentDtos.StartRequest;
 import com.se100.clinic.payment.PaymentDtos.StartedPayment;
+import com.se100.clinic.payment.PaymentDtos.StartedTransfer;
 import com.se100.clinic.shared.api.ApiDocs;
 import com.se100.clinic.shared.api.ApiResult;
 import com.se100.clinic.shared.error.BusinessException;
@@ -69,6 +70,36 @@ class PaymentController {
       HttpServletRequest http) {
     StartedPayment started =
         payments.startDeposit(userId(jwt), request.appointmentPublicId(), http.getRemoteAddr());
+    return ResponseEntity.created(URI.create("/api/v1/payments/" + started.paymentPublicId()))
+        .cacheControl(CacheControl.noStore())
+        .body(ApiResult.of(started));
+  }
+
+  @PostMapping("/sepay")
+  @Operation(summary = "Tạo một lần trả tiền cọc bằng chuyển khoản và nhận mã VietQR")
+  @ApiResponse(
+      responseCode = "201",
+      description = "Đã tạo; header Location trỏ tới lần thanh toán",
+      useReturnTypeSchema = true)
+  @ApiResponse(
+      responseCode = "404",
+      description = "APPOINTMENT_NOT_FOUND — lịch không tồn tại hoặc của người khác",
+      content =
+          @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.ERROR_SCHEMA)))
+  @ApiResponse(
+      responseCode = "409",
+      description = "APPOINTMENT_NOT_PAYABLE, DEPOSIT_ALREADY_PAID hoặc PATIENT_PROFILE_REQUIRED",
+      content =
+          @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.ERROR_SCHEMA)))
+  @ApiResponse(
+      responseCode = "503",
+      description = "PAYMENT_GATEWAY_NOT_CONFIGURED — chưa cấu hình SePay",
+      content =
+          @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.ERROR_SCHEMA)))
+  ResponseEntity<ApiResult<StartedTransfer>> startSepay(
+      @AuthenticationPrincipal Jwt jwt, @Valid @RequestBody StartRequest request) {
+    StartedTransfer started =
+        payments.startSepayDeposit(userId(jwt), request.appointmentPublicId());
     return ResponseEntity.created(URI.create("/api/v1/payments/" + started.paymentPublicId()))
         .cacheControl(CacheControl.noStore())
         .body(ApiResult.of(started));

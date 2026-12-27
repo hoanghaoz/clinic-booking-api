@@ -16,14 +16,17 @@ import org.springframework.http.HttpMethod;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
 
-/** No VNPAY credentials: the application starts, and only online payment is unavailable. */
+/** No payment credentials: the application starts, and only online payment is unavailable. */
 @TestPropertySource(
     properties = {
       "app.security.jwt.enabled=true",
       "app.security.jwt.secret=test-only-random-key-0123456789-abcdef",
       "app.booking.deposit-percent=0",
       "app.payment.vnpay.tmn-code=",
-      "app.payment.vnpay.hash-secret="
+      "app.payment.vnpay.hash-secret=",
+      "app.payment.sepay.account-number=",
+      "app.payment.sepay.bank=",
+      "app.payment.sepay.webhook-secret="
     })
 class PaymentNotConfiguredIntegrationTest extends AbstractIntegrationTest {
 
@@ -44,6 +47,26 @@ class PaymentNotConfiguredIntegrationTest extends AbstractIntegrationTest {
     var response =
         restTemplate.exchange(
             "/api/v1/payments/vnpay",
+            HttpMethod.POST,
+            new HttpEntity<>(Map.of("appointmentPublicId", UUID.randomUUID()), headers),
+            new ParameterizedTypeReference<Map<String, Object>>() {});
+
+    assertThat(response.getStatusCode().value()).isEqualTo(503);
+    assertThat(response.getBody()).containsEntry("code", "PAYMENT_GATEWAY_NOT_CONFIGURED");
+  }
+
+  @Test
+  void startingASepayPayment_shouldAnswerServiceUnavailable() {
+    long user =
+        ScheduleTestData.user(jdbc, "nosepay_" + UUID.randomUUID(), "test-password", "PATIENT");
+    String subject =
+        jdbc.queryForObject("select public_id::text from users where id = ?", String.class, user);
+    HttpHeaders headers = new HttpHeaders();
+    headers.setBearerAuth(jwt.issue(subject).accessToken());
+
+    var response =
+        restTemplate.exchange(
+            "/api/v1/payments/sepay",
             HttpMethod.POST,
             new HttpEntity<>(Map.of("appointmentPublicId", UUID.randomUUID()), headers),
             new ParameterizedTypeReference<Map<String, Object>>() {});

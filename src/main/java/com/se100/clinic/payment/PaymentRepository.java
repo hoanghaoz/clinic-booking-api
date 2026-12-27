@@ -71,6 +71,10 @@ interface PaymentRepository extends JpaRepository<Payment, Long> {
       """)
   int succeed(Long id, String responseCode, String transactionNo, Instant paidAt);
 
+  /** The provider's transaction number as the database holds it now. */
+  @Query("select p.providerTransactionNo from Payment p where p.id = :id")
+  String transactionNo(Long id);
+
   /** The received deposits of an appointment that have no refund waiting or done. */
   @Query(
       """
