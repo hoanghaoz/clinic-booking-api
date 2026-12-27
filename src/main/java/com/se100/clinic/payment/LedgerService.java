@@ -82,17 +82,18 @@ class LedgerService {
                         payment.getStatus(),
                         payment.getPaidAt()))
             .toList(),
-        refunds.findAllOfAppointment(appointmentId).stream()
-            .map(
-                refund ->
-                    new LedgerRefund(
-                        refund.getPublicId(),
-                        refund.getCode(),
-                        refund.getPayment().getReceiptCode(),
-                        refund.getReason(),
-                        refund.getAmount(),
-                        refund.getStatus(),
-                        refund.getRefundedAt()))
-            .toList());
+        refunds.findAllOfAppointment(appointmentId).stream().map(LedgerService::line).toList());
+  }
+
+  static LedgerRefund line(Refund refund) {
+    return new LedgerRefund(
+        refund.getPublicId(),
+        refund.getCode(),
+        refund.getPayment().getReceiptCode(),
+        refund.getReason(),
+        refund.getAmount(),
+        refund.getStatus(),
+        refund.getRefundedAt(),
+        refund.awaitsHandBack());
   }
 }

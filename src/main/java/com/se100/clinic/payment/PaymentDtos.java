@@ -209,5 +209,7 @@ public final class PaymentDtos {
       RefundReason reason,
       BigDecimal amount,
       TransactionStatus status,
-      Instant refundedAt) {}
+      Instant refundedAt,
+      @Schema(description = "Nhân viên phải trả tay và xác nhận bằng nút riêng")
+          boolean confirmable) {}
 }

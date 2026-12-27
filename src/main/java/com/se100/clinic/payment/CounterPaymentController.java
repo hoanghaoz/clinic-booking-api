@@ -1,6 +1,7 @@
 package com.se100.clinic.payment;
 
 import com.se100.clinic.payment.PaymentDtos.CollectRequest;
+import com.se100.clinic.payment.PaymentDtos.LedgerRefund;
 import com.se100.clinic.payment.PaymentDtos.Receipt;
 import com.se100.clinic.shared.api.ApiDocs;
 import com.se100.clinic.shared.api.ApiResult;
@@ -70,6 +71,37 @@ class CounterPaymentController {
     return ResponseEntity.created(URI.create("/api/v1/payments/appointments/" + code + "/ledger"))
         .cacheControl(CacheControl.noStore())
         .body(ApiResult.of(receipt));
+  }
+
+  @PostMapping("/refunds/{refundPublicId}/confirm")
+  @Operation(
+      summary = "Xác nhận đã trả tiền hoàn cho bệnh nhân",
+      description =
+          "Cho khoản hoàn đang chờ mà không đi qua VNPAY (tiền mặt, thẻ, chuyển khoản, SePay). Chỉ"
+              + " bấm sau khi đã thực sự trả tiền.")
+  @ApiResponse(responseCode = "200", description = "Đã ghi nhận", useReturnTypeSchema = true)
+  @ApiResponse(
+      responseCode = "403",
+      description = "FORBIDDEN — nhân viên không được phân công tại cơ sở của lịch hẹn",
+      content =
+          @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.ERROR_SCHEMA)))
+  @ApiResponse(
+      responseCode = "404",
+      description = "APPOINTMENT_NOT_FOUND hoặc REFUND_NOT_FOUND",
+      content =
+          @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.ERROR_SCHEMA)))
+  @ApiResponse(
+      responseCode = "409",
+      description = "REFUND_NOT_CONFIRMABLE — đã hoàn rồi hoặc là khoản hoàn qua VNPAY",
+      content =
+          @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.ERROR_SCHEMA)))
+  ResponseEntity<ApiResult<LedgerRefund>> confirmRefund(
+      @AuthenticationPrincipal Jwt jwt,
+      @PathVariable @NotBlank @Size(max = 40) String code,
+      @PathVariable UUID refundPublicId) {
+    return ResponseEntity.ok()
+        .cacheControl(CacheControl.noStore())
+        .body(ApiResult.of(counter.confirmHandedBack(code, account(jwt), refundPublicId)));
   }
 
   /** The public id of the logged-in account, which is the subject of its token. */

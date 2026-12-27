@@ -13,7 +13,9 @@ enum PaymentErrorCode implements ErrorCode {
   VISIT_NOT_COMPLETED(HttpStatus.CONFLICT),
   APPOINTMENT_NOT_COLLECTABLE(HttpStatus.CONFLICT),
   NOTHING_TO_COLLECT(HttpStatus.CONFLICT),
-  AMOUNT_MISMATCH(HttpStatus.CONFLICT);
+  AMOUNT_MISMATCH(HttpStatus.CONFLICT),
+  REFUND_NOT_FOUND(HttpStatus.NOT_FOUND),
+  REFUND_NOT_CONFIRMABLE(HttpStatus.CONFLICT);
 
   private final HttpStatus status;
 
