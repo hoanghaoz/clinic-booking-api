@@ -77,6 +77,7 @@ public class CompanyProgressService implements ReportProvider {
             members.size() - done,
             repository.value(contract.getId()),
             payments.invoicedForContract(contract.getId()),
+            payments.paidForContract(contract.getId()),
             clock.instant()),
         members);
   }

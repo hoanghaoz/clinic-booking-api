@@ -33,6 +33,17 @@ public class PaymentReportingService implements ReportProvider {
         BigDecimal.class);
   }
 
+  /** What the company has actually paid on the invoices of a contract. */
+  public BigDecimal paidForContract(Long contractId) {
+    return jdbc.queryForObject(
+        """
+        select coalesce(sum(p.amount), 0) from payments p join invoices i on i.id = p.invoice_id
+        where i.contract_id = :id and i.payer = 'COMPANY' and p.status = 'SUCCEEDED'
+        """,
+        Map.of("id", contractId),
+        BigDecimal.class);
+  }
+
   @Override
   public Set<ReportCode> codes() {
     return Set.of(ReportCode.REP_02, ReportCode.REP_06);

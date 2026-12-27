@@ -110,6 +110,22 @@ class CompanyInvoicePaymentIntegrationTest extends AbstractPaymentIntegrationTes
   }
 
   @Test
+  void progress_shouldSayHowMuchOfTheInvoicedAmountIsPaid() {
+    Contract contract = contract();
+    UUID first = invoice(contract, "100000", "ISSUED");
+    invoice(contract, "250000", "ISSUED");
+    String admin = tokenOf(user("ADMIN"));
+    pay(contract, admin, List.of(first), "100000", "FT1");
+
+    var progress = data(request(HttpMethod.GET, contract.path() + "/progress", admin, null));
+
+    assertThat(new BigDecimal(progress.get("invoicedAmount").toString()))
+        .isEqualByComparingTo("350000");
+    assertThat(new BigDecimal(progress.get("paidAmount").toString()))
+        .isEqualByComparingTo("100000");
+  }
+
+  @Test
   void payments_shouldBeForAdminsOnly() {
     Contract contract = contract();
     UUID invoice = invoice(contract, "100000", "ISSUED");

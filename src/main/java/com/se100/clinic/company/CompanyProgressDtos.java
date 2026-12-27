@@ -16,6 +16,7 @@ public final class CompanyProgressDtos {
       long notExamined,
       BigDecimal contractValue,
       BigDecimal invoicedAmount,
+      BigDecimal paidAmount,
       Instant generatedAt) {}
 
   public record MemberProgress(
