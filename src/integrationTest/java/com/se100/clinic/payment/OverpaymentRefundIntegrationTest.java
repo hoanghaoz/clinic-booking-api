@@ -25,9 +25,6 @@ class OverpaymentRefundIntegrationTest extends AbstractPaymentIntegrationTest {
 
   @Autowired private OverpaymentRefundService overpayments;
 
-  /** A desk staff member assigned to the clinic of the booking, with their account's public id. */
-  private record Desk(long staffId, UUID account, String token) {}
-
   @Test
   void refundOverpayment_shouldQueueVnpayFirstAndHandBackTheRestAtTheDesk() {
     Booked booked = book(100000);
@@ -196,50 +193,8 @@ class OverpaymentRefundIntegrationTest extends AbstractPaymentIntegrationTest {
     assertThat(again.getBody().get("code")).isEqualTo("NO_OVERPAYMENT");
   }
 
-  private String codeOf(Booked booked) {
-    return jdbc.queryForObject(
-        "select code from appointments where id = ?", String.class, booked.id());
-  }
-
-  private long clinicOf(Booked booked) {
-    return jdbc.queryForObject(
-        """
-        select r.clinic_id from appointments a
-          join doctor_schedules s on s.id = a.schedule_id join rooms r on r.id = s.room_id
-        where a.id = ?
-        """,
-        Long.class,
-        booked.id());
-  }
-
-  private long otherClinic() {
-    return jdbc.queryForObject(
-        """
-        insert into clinics (public_id, code, name, address, phone_number, status)
-        values (?, ?, 'Other clinic', 'Other address', '0900000001', 'OPENING') returning id
-        """,
-        Long.class,
-        UUID.randomUUID(),
-        "OC_" + UUID.randomUUID().toString().substring(0, 12));
-  }
-
   private void complete(Booked booked) {
     jdbc.update("update appointments set status = 'COMPLETED' where id = ?", booked.id());
-  }
-
-  private Desk deskAt(long clinic) {
-    long user = user("MEDICAL_STAFF");
-    long staff =
-        jdbc.queryForObject(
-            "insert into staffs (public_id, user_id, name, status)"
-                + " values (?, ?, 'Lễ tân', 'WORKING') returning id",
-            Long.class,
-            UUID.randomUUID(),
-            user);
-    jdbc.update("insert into clinic_staffs (clinic_id, staff_id) values (?, ?)", clinic, staff);
-    UUID account =
-        jdbc.queryForObject("select public_id from users where id = ?", UUID.class, user);
-    return new Desk(staff, account, tokenOf(user));
   }
 
   /** Money taken at the desk: no provider, so it can only be handed back there. */

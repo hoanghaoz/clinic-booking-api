@@ -2,7 +2,9 @@ package com.se100.clinic.payment;
 
 import com.se100.clinic.appointment.AppointmentDepositService;
 import com.se100.clinic.appointment.AppointmentDepositService.CounterAppointment;
+import com.se100.clinic.appointment.AppointmentDepositService.VisitCharge;
 import com.se100.clinic.appointment.enums.AppointmentStatus;
+import com.se100.clinic.payment.PaymentDtos.CollectNow;
 import com.se100.clinic.payment.PaymentDtos.CounterSettlement;
 import com.se100.clinic.payment.PaymentDtos.OverpaymentRefundView;
 import com.se100.clinic.payment.PaymentDtos.RefundedPart;
@@ -29,12 +31,13 @@ class OverpaymentRefundService {
   private static final String DESCRIPTION = "Hoàn tiền thu dư của lượt khám";
 
   private final SettlementService settlements;
+  private final CounterPaymentService counter;
   private final AppointmentDepositService appointments;
   private final DeskAccess desk;
   private final PaymentRepository payments;
   private final RefundQueue refundQueue;
 
-  private static CounterSettlement view(Settlement settlement) {
+  private static CounterSettlement view(Settlement settlement, CollectNow collectNow) {
     return new CounterSettlement(
         settlement.baseFee(),
         settlement.additionalFees(),
@@ -42,7 +45,8 @@ class OverpaymentRefundService {
         settlement.collected(),
         settlement.amountDue(),
         settlement.amountToReturn(),
-        settlement.outcome());
+        settlement.outcome(),
+        collectNow);
   }
 
   /** What the patient owes or is owed, for the staff member who looks the appointment up. */
@@ -50,7 +54,10 @@ class OverpaymentRefundService {
   CounterSettlement settlementOf(String appointmentCode, UUID userPublicId) {
     CounterAppointment appointment = appointments.findForCounter(appointmentCode);
     desk.requireStaffAt(userPublicId, appointment.clinicId());
-    return view(settlements.settle(appointment.id()));
+    VisitCharge charge = appointments.chargeOf(appointment.id());
+    return view(
+        settlements.settle(appointment.id()),
+        counter.collectable(appointment.id(), appointment.status(), charge.depositRequired()));
   }
 
   /**

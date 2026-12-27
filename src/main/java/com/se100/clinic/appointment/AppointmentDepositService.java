@@ -165,6 +165,28 @@ public class AppointmentDepositService {
             appointment.getId());
   }
 
+  /**
+   * Locks the appointment with this code for money taken at the desk. It reads only its id before
+   * locking, so the state returned is the latest committed one.
+   */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public LockedCounterAppointment lockForCounter(String code) {
+    Long id =
+        appointments
+            .findIdByCode(code.strip().toUpperCase(Locale.ROOT))
+            .orElseThrow(AppointmentDepositService::appointmentNotFound);
+    boolean depositAccepted = lockForSettlement(id).accepted();
+    Appointment appointment = appointments.findForUpdateById(id).orElseThrow();
+    return new LockedCounterAppointment(
+        id,
+        scheduleService.getById(appointment.getScheduleId()).clinicId(),
+        appointment.getStatus(),
+        depositAccepted,
+        appointment.getDepositRequired(),
+        patientPrice(appointment),
+        appointment.getPatientId());
+  }
+
   /** What a visit costs the patient and who the patient is. */
   @Transactional(readOnly = true)
   public VisitCharge chargeOf(Long appointmentId) {
@@ -172,7 +194,8 @@ public class AppointmentDepositService {
         appointments
             .findById(appointmentId)
             .orElseThrow(AppointmentDepositService::appointmentNotFound);
-    return new VisitCharge(patientPrice(appointment), appointment.getPatientId());
+    return new VisitCharge(
+        patientPrice(appointment), appointment.getDepositRequired(), appointment.getPatientId());
   }
 
   /** The public id of an appointment, empty when it is not this patient's. */
@@ -217,8 +240,23 @@ public class AppointmentDepositService {
 
   /**
    * @param price what the patient pays for the visit, 0 under a corporate contract
+   * @param depositRequired the whole deposit of the appointment
    */
-  public record VisitCharge(BigDecimal price, Long patientId) {}
+  public record VisitCharge(BigDecimal price, BigDecimal depositRequired, Long patientId) {}
+
+  /**
+   * @param depositAccepted false when the appointment is closed, or its time is no longer free
+   * @param depositRequired the whole deposit
+   * @param price what the patient pays for the visit, 0 under a corporate contract
+   */
+  public record LockedCounterAppointment(
+      Long id,
+      Long clinicId,
+      AppointmentStatus status,
+      boolean depositAccepted,
+      BigDecimal depositRequired,
+      BigDecimal price,
+      Long patientId) {}
 
   /**
    * Finds the appointment a patient names by its code, for staff at the desk. The code is matched

@@ -12,6 +12,7 @@ import com.se100.clinic.payment.enums.RefundReason;
 import com.se100.clinic.payment.enums.TransactionStatus;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
@@ -103,7 +104,43 @@ public final class PaymentDtos {
       @Schema(description = "Tiền đã thu, trừ phần đã hoàn hoặc đang hoàn") BigDecimal collected,
       @Schema(description = "Số bệnh nhân còn phải trả") BigDecimal amountDue,
       @Schema(description = "Số phòng khám phải trả lại") BigDecimal amountToReturn,
-      Outcome outcome) {}
+      Outcome outcome,
+      @Schema(description = "Khoản quầy thu được ngay bây giờ, null khi không có gì để thu")
+          CollectNow collectNow) {}
+
+  @Schema(requiredProperties = {"kind", "amount"})
+  public record CollectNow(
+      @Schema(description = "DEPOSIT: thu cọc trước khi tiếp nhận. SETTLEMENT: thu số còn lại")
+          PaymentKind kind,
+      BigDecimal amount) {}
+
+  public record CollectRequest(
+      @NotNull(message = "Hãy chọn hình thức thanh toán")
+          @Schema(description = "CASH, BANK_CARD, BANK_TRANSFER hoặc PRIVATE_INSURANCE")
+          PaymentMethod method,
+      @NotNull(message = "Hãy nhập số tiền đã nhận")
+          @Positive(message = "Số tiền phải lớn hơn 0")
+          @Schema(description = "Phải đúng bằng collectNow.amount")
+          BigDecimal amount) {}
+
+  @Schema(
+      requiredProperties = {
+        "paymentPublicId",
+        "receiptCode",
+        "invoiceCode",
+        "kind",
+        "method",
+        "amount",
+        "paidAt"
+      })
+  public record Receipt(
+      UUID paymentPublicId,
+      @Schema(description = "Mã phiếu thu") String receiptCode,
+      String invoiceCode,
+      PaymentKind kind,
+      PaymentMethod method,
+      BigDecimal amount,
+      Instant paidAt) {}
 
   @Schema(requiredProperties = {"method", "amount", "status"})
   public record RefundedPart(
