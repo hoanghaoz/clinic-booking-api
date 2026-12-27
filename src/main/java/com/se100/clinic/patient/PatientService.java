@@ -177,6 +177,47 @@ public class PatientService {
     return corporatePatient(patient);
   }
 
+  public enum ContactUpdate {
+    UPDATED,
+    UNCHANGED,
+    /** The person has an account and keeps their own details. */
+    OWN_ACCOUNT
+  }
+
+  /**
+   * Takes over the phone, email and address of an employee list. Name, birth date, gender and
+   * identity document are never touched, and a blank email does not erase the stored one.
+   */
+  @Transactional
+  public ContactUpdate updateCorporateContact(Long id, PatientCreateRequest request) {
+    Patient patient =
+        patientRepository
+            .findForCorporateUpdate(id)
+            .orElseThrow(
+                () ->
+                    new NotFoundException(
+                        PatientErrorCode.PATIENT_NOT_FOUND, "Không tìm thấy bệnh nhân"));
+    String phone = normalizePhone(request.phone());
+    String email = cleanOrNull(request.contactEmail());
+    String address = clean(request.address());
+    boolean same =
+        patient.getPhone().equals(phone)
+            && (email == null || email.equals(patient.getContactEmail()))
+            && patient.getAddress().equals(address);
+    if (same) {
+      return ContactUpdate.UNCHANGED;
+    }
+    if (patient.getUserId() != null) {
+      return ContactUpdate.OWN_ACCOUNT;
+    }
+    patient.setPhone(phone);
+    if (email != null) {
+      patient.setContactEmail(email);
+    }
+    patient.setAddress(address);
+    return ContactUpdate.UPDATED;
+  }
+
   /** Internal projection deliberately excludes identity documents and contact details. */
   @Transactional(readOnly = true)
   public CorporatePatient corporatePatient(Long id) {

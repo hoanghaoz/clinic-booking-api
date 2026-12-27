@@ -28,6 +28,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -72,6 +73,7 @@ class CompanyController {
   private final CompanyService companies;
   private final CompanySchedulingService scheduling;
   private final CompanyCsv csv;
+  private final CompanyExcel excel;
   private final CompanyAvailabilityService availability;
 
   @ModelAttribute
@@ -241,13 +243,25 @@ class CompanyController {
   }
 
   @GetMapping("/employee-import-template")
-  @Operation(summary = "Tải mẫu CSV UTF-8 nhập nhân viên")
-  ResponseEntity<String> template(Authentication auth) {
+  @Operation(summary = "Tải mẫu nhập nhân viên: CSV UTF-8 (mặc định) hoặc Excel")
+  ResponseEntity<byte[]> template(
+      @Parameter(description = "csv hoặc xlsx") @RequestParam(defaultValue = "csv") String format,
+      Authentication auth) {
     actor(auth);
+    boolean xlsx = "xlsx".equalsIgnoreCase(format);
+    if (!xlsx && !"csv".equalsIgnoreCase(format)) {
+      throw CompanyService.invalid("format", "Chỉ hỗ trợ csv hoặc xlsx");
+    }
     return ResponseEntity.ok()
-        .contentType(MediaType.parseMediaType("text/csv;charset=UTF-8"))
-        .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=corporate-employees.csv")
-        .body(csv.template());
+        .contentType(
+            MediaType.parseMediaType(
+                xlsx
+                    ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                    : "text/csv;charset=UTF-8"))
+        .header(
+            HttpHeaders.CONTENT_DISPOSITION,
+            "attachment; filename=corporate-employees." + (xlsx ? "xlsx" : "csv"))
+        .body(xlsx ? excel.template() : csv.template().getBytes(StandardCharsets.UTF_8));
   }
 
   @GetMapping("/{companyId}/contracts/{contractId}/packages/{packageId}/members")
@@ -294,7 +308,8 @@ class CompanyController {
   @PostMapping(
       value = "/{companyId}/contracts/{contractId}/packages/{packageId}/members/import",
       consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-  @Operation(summary = "Nhập CSV tối đa 500 nhân viên / 2 MiB, báo lỗi theo dòng")
+  @Operation(
+      summary = "Nhập CSV hoặc Excel (.xlsx) tối đa 500 nhân viên / 2 MiB, báo lỗi theo dòng")
   ApiResult<ImportResponse> upload(
       @PathVariable UUID companyId,
       @PathVariable UUID contractId,
@@ -303,7 +318,8 @@ class CompanyController {
       Authentication auth) {
     Actor actor = actor(auth);
     companies.authorizePackage(companyId, contractId, packageId, actor);
-    return ApiResult.of(companies.enroll(companyId, contractId, packageId, csv.read(file), actor));
+    var rows = CompanyExcel.looksLikeExcel(file) ? excel.read(file) : csv.read(file);
+    return ApiResult.of(companies.enroll(companyId, contractId, packageId, rows, actor));
   }
 
   @DeleteMapping("/{companyId}/contracts/{contractId}/packages/{packageId}/members/{memberId}")

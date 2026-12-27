@@ -75,9 +75,7 @@ class AccountController {
   @PostMapping
   @Operation(
       summary = "Tạo tài khoản cho quản trị viên, bác sĩ hoặc nhân viên y tế",
-      description =
-          "Người được tạo nhận mã qua email và đặt mật khẩu bằng luồng đặt lại mật khẩu. Mã hết hạn"
-              + " thì dùng Quên mật khẩu.")
+      description = "Người được tạo nhận email hướng dẫn và tự đặt mật khẩu ở trang Quên mật khẩu.")
   ResponseEntity<ApiResult<AccountView>> create(@Valid @RequestBody CreateAccountRequest request) {
     AccountView created = accounts.create(request);
     return ResponseEntity.created(URI.create("/api/v1/accounts/" + created.publicId()))

@@ -133,6 +133,9 @@ app:
       pepper: ${OTP_PEPPER:}
   # Dùng cho @Scheduled(zone=...) và spring.jackson.time-zone — đổi 1 chỗ, áp dụng toàn app.
   timezone: Asia/Ho_Chi_Minh
+  web:
+    # Địa chỉ FE, dùng trong email mời và biên bản bàn giao tài khoản.
+    base-url: ${APP_WEB_URL:http://localhost:5173}
   cors:
     # Danh sách origin được phép gọi API, phân tách bằng dấu phẩy. KHÔNG BAO GIỜ dùng "*".
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://127.0.0.1:5173}

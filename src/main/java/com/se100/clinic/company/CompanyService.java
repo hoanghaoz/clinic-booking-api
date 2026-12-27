@@ -346,7 +346,9 @@ public class CompanyService {
         throw invalid("employees[" + i + "]", "Nhân viên hoặc giấy tờ bị lặp trong file");
       }
     }
-    int created = 0, unchanged = 0;
+    int created = 0, unchanged = 0, updated = 0;
+    List<String> keptOwnAccount = new ArrayList<>();
+    Company company = item.getContract().getCompany();
     List<ContractMember> result = new ArrayList<>();
     // All requests acquire shared patient locks in the same order across contracts.
     List<EmployeeRow> ordered =
@@ -373,6 +375,14 @@ public class CompanyService {
             CompanyErrorCode.CORPORATE_IMPORT_INVALID,
             "Danh sách có dòng không hợp lệ; chưa ghi dữ liệu",
             violations);
+      }
+      // Only a company that already listed this person maintains their contact details.
+      if (members.existsByContractPackage_Contract_CompanyAndPatientId(company, patient.id())) {
+        switch (patients.updateCorporateContact(patient.id(), row.patient())) {
+          case UPDATED -> updated++;
+          case OWN_ACCOUNT -> keptOwnAccount.add(row.employeeCode().trim());
+          case UNCHANGED -> {}
+        }
       }
       ContractMember byPatient =
           members.findByContractPackageAndPatientId(item, patient.id()).orElse(null);
@@ -412,6 +422,8 @@ public class CompanyService {
     return new ImportResponse(
         created,
         unchanged,
+        updated,
+        keptOwnAccount,
         result.stream()
             .map(member -> memberResponse(member, appointments.get(member.getId())))
             .toList());

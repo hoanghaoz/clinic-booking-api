@@ -14,10 +14,16 @@ import com.se100.clinic.patient.enums.*;
 import com.se100.clinic.schedule.ScheduleDtos.*;
 import com.se100.clinic.schedule.ScheduleService;
 import com.se100.clinic.shared.error.BusinessException;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.math.BigDecimal;
 import java.time.*;
 import java.util.*;
 import java.util.concurrent.*;
+import org.apache.poi.xssf.usermodel.XSSFRow;
+import org.apache.poi.xssf.usermodel.XSSFSheet;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.ParameterizedTypeReference;
@@ -275,6 +281,214 @@ class CompanyIntegrationTest extends AbstractIntegrationTest {
     assertThat(invalid.getBody().toString())
         .contains("employees[0]")
         .doesNotContain("private-number");
+  }
+
+  @Test
+  void excelTemplateKeepsPhoneAndIdentityColumnsAsText() throws Exception {
+    var f = fixture(1);
+    var response =
+        restTemplate.exchange(
+            "/api/v1/companies/employee-import-template?format=xlsx",
+            HttpMethod.GET,
+            new HttpEntity<>(headers(token(f.hr.userId()))),
+            byte[].class);
+    assertThat(response.getStatusCode().value()).isEqualTo(200);
+    try (var book = new XSSFWorkbook(new ByteArrayInputStream(response.getBody()))) {
+      var sheet = book.getSheetAt(0);
+      for (int column = 0; column < CompanyCsv.HEADER.size(); column++) {
+        assertThat(sheet.getRow(0).getCell(column).getStringCellValue())
+            .isEqualTo(CompanyCsv.HEADER.get(column));
+      }
+      for (String text : List.of("phone", "identityNumber")) {
+        int column = CompanyCsv.HEADER.indexOf(text);
+        assertThat(sheet.getColumnStyle(column).getDataFormatString()).isEqualTo("@");
+      }
+    }
+  }
+
+  @Test
+  void excelUploadEnrolsEmployeesWithDateCellsOrVietnameseDates() throws Exception {
+    var f = fixture(3);
+    var byDate = employee("X1");
+    var byText = employee("X2");
+
+    var response =
+        upload(
+            f,
+            workbook(
+                (book, sheet) -> {
+                  var first = row(sheet, 1, byDate);
+                  var style = book.createCellStyle();
+                  style.setDataFormat((short) 14);
+                  first.getCell(2).setCellValue(byDate.patient().dateOfBirth());
+                  first.getCell(2).setCellStyle(style);
+                  row(sheet, 2, byText).getCell(2).setCellValue("01/01/1990");
+                }));
+
+    assertThat(response.getStatusCode().value()).isEqualTo(200);
+    assertThat(((Map<?, ?>) response.getBody().get("data")).get("created")).isEqualTo(2);
+    assertThat(
+            jdbc.queryForList(
+                "select date_of_birth::text from patients where identity_number in (?, ?)",
+                String.class,
+                byDate.patient().identityNumber(),
+                byText.patient().identityNumber()))
+        .containsExactly("1990-01-01", "1990-01-01");
+  }
+
+  @Test
+  void excelUploadRefusesNumbersThatLostTheirLeadingZero() throws Exception {
+    var f = fixture(2);
+    var employee = employee("X3");
+
+    var response =
+        upload(
+            f,
+            workbook((book, sheet) -> row(sheet, 1, employee).getCell(4).setCellValue(901234567d)));
+
+    assertThat(response.getStatusCode().value()).isEqualTo(400);
+    assertThat(response.getBody().toString()).contains("employees[0].patient.phone", "Text");
+    assertThat(
+            jdbc.queryForObject(
+                "select count(*) from contract_members where contract_package_id = ?",
+                Integer.class,
+                f.item.id()))
+        .isZero();
+  }
+
+  @Test
+  void uploadingTheListAgainUpdatesContactDetailsOnly() {
+    var f = fixture(2);
+    var original = employee("U1");
+    enroll(f, List.of(original));
+
+    var again = enroll(f, List.of(withContact(original, "0987654321", "new@test.invalid", "Mới")));
+
+    assertThat(again.updated()).isOne();
+    assertThat(again.unchanged()).isOne();
+    assertThat(again.keptOwnAccount()).isEmpty();
+    assertThat(contactOf(original)).containsExactly("0987654321", "new@test.invalid", "Mới");
+
+    // A blank email in the file does not erase the one already stored.
+    var blank = enroll(f, List.of(withContact(original, "0987654321", null, "Mới")));
+    assertThat(blank.updated()).isZero();
+    assertThat(contactOf(original)).containsExactly("0987654321", "new@test.invalid", "Mới");
+  }
+
+  @Test
+  void uploadingLeavesAloneProfilesTheCompanyDoesNotMaintain() {
+    var first = fixture(2);
+    var employee = employee("U2");
+    enroll(first, List.of(employee));
+    var changed = withContact(employee, "0911111111", "x@test.invalid", "Khác");
+
+    // Another company listing the same person for the first time changes nothing.
+    var second = fixture(2);
+    assertThat(enroll(second, List.of(changed)).updated()).isZero();
+    assertThat(contactOf(employee)).containsExactly("0901234567", null, "addr");
+
+    // A person with their own account keeps their own details, and HR is told which rows.
+    jdbc.update(
+        "update patients set user_id = ? where identity_number = ?",
+        user("PATIENT"),
+        employee.patient().identityNumber());
+    var again = enroll(first, List.of(changed));
+    assertThat(again.updated()).isZero();
+    assertThat(again.keptOwnAccount()).containsExactly("U2");
+    assertThat(contactOf(employee)).containsExactly("0901234567", null, "addr");
+  }
+
+  private static EmployeeRow withContact(
+      EmployeeRow row, String phone, String email, String address) {
+    var p = row.patient();
+    return new EmployeeRow(
+        row.employeeCode(),
+        new PatientCreateRequest(
+            p.fullName(),
+            p.dateOfBirth(),
+            p.gender(),
+            phone,
+            email,
+            address,
+            p.identityType(),
+            p.identityNumber(),
+            p.identityIssuer()));
+  }
+
+  private List<String> contactOf(EmployeeRow row) {
+    var found =
+        jdbc.queryForMap(
+            "select phone, contact_email, address from patients where identity_number = ?",
+            row.patient().identityNumber());
+    return Arrays.asList(
+        (String) found.get("phone"),
+        (String) found.get("contact_email"),
+        (String) found.get("address"));
+  }
+
+  private interface SheetFill {
+    void fill(XSSFWorkbook book, XSSFSheet sheet);
+  }
+
+  private static byte[] workbook(SheetFill fill) throws IOException {
+    try (var book = new XSSFWorkbook();
+        var out = new ByteArrayOutputStream()) {
+      var sheet = book.createSheet("Nhân viên");
+      var header = sheet.createRow(0);
+      for (int column = 0; column < CompanyCsv.HEADER.size(); column++) {
+        header.createCell(column).setCellValue(CompanyCsv.HEADER.get(column));
+      }
+      fill.fill(book, sheet);
+      book.write(out);
+      return out.toByteArray();
+    }
+  }
+
+  private static XSSFRow row(XSSFSheet sheet, int index, EmployeeRow employee) {
+    var p = employee.patient();
+    var values =
+        List.of(
+            employee.employeeCode(),
+            p.fullName(),
+            p.dateOfBirth().toString(),
+            p.gender().name(),
+            p.phone(),
+            "",
+            p.address(),
+            p.identityType().name(),
+            p.identityNumber(),
+            p.identityIssuer());
+    var row = sheet.createRow(index);
+    for (int column = 0; column < values.size(); column++) {
+      row.createCell(column).setCellValue(values.get(column));
+    }
+    return row;
+  }
+
+  private ResponseEntity<Map<String, Object>> upload(Fixture f, byte[] file) {
+    org.springframework.util.MultiValueMap<String, Object> parts =
+        new org.springframework.util.LinkedMultiValueMap<>();
+    parts.add(
+        "file",
+        new org.springframework.core.io.ByteArrayResource(file) {
+          @Override
+          public String getFilename() {
+            return "employees.xlsx";
+          }
+        });
+    HttpHeaders headers = headers(token(f.hr.userId()));
+    headers.setContentType(MediaType.MULTIPART_FORM_DATA);
+    return restTemplate.exchange(
+        "/api/v1/companies/"
+            + f.company.publicId()
+            + "/contracts/"
+            + f.contract.publicId()
+            + "/packages/"
+            + f.item.id()
+            + "/members/import",
+        HttpMethod.POST,
+        new HttpEntity<>(parts, headers),
+        new ParameterizedTypeReference<>() {});
   }
 
   @Test
