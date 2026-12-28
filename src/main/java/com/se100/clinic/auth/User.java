@@ -45,6 +45,10 @@ class User extends BaseAuditEntity {
   @Column(name = "email_verified_at")
   private Instant emailVerifiedAt;
 
+  /** Public URL of the account's photo; null until one is uploaded. */
+  @Column(name = "avatar_url", columnDefinition = "text")
+  private String avatarUrl;
+
   @Enumerated(EnumType.STRING)
   @Column(name = "status", nullable = false)
   @ColumnDefault("'ACTIVE'")

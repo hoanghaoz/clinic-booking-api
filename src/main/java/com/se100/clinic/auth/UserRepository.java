@@ -10,8 +10,10 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Transactional;
 
 interface UserRepository extends JpaRepository<User, Long> {
 
@@ -26,6 +28,15 @@ interface UserRepository extends JpaRepository<User, Long> {
   @Query(
       "select u from User u where u.username = :identifier or lower(u.email) = lower(:identifier)")
   List<User> findByUsernameOrEmail(@Param("identifier") String identifier);
+
+  /**
+   * Writes only the photo, so a slow upload cannot overwrite another change to the account. Clears
+   * the persistence context: a later read in the same request must see the new URL.
+   */
+  @Transactional
+  @Modifying(clearAutomatically = true)
+  @Query("update User u set u.avatarUrl = :url where u.id = :id")
+  void updateAvatarUrl(@Param("id") Long id, @Param("url") String url);
 
   /** Every active admin, locked: two admins cannot lock each other out at the same moment. */
   @Lock(LockModeType.PESSIMISTIC_WRITE)

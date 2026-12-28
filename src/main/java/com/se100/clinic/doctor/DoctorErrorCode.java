@@ -20,13 +20,7 @@ enum DoctorErrorCode implements ErrorCode {
   /** The doctor is NOT_WORKING, so cannot be given new assignments. */
   DOCTOR_NOT_WORKING(HttpStatus.CONFLICT),
   /** The doctor does not have the requested specialty. */
-  DOCTOR_SPECIALTY_NOT_ASSIGNED(HttpStatus.CONFLICT),
-  /** The uploaded file is not a JPG, PNG or WebP image. */
-  DOCTOR_PHOTO_INVALID(HttpStatus.BAD_REQUEST),
-  /** The image host rejected the upload or could not be reached. */
-  DOCTOR_PHOTO_UPLOAD_FAILED(HttpStatus.BAD_GATEWAY),
-  /** No image host is configured on this server. */
-  DOCTOR_PHOTO_UPLOAD_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE);
+  DOCTOR_SPECIALTY_NOT_ASSIGNED(HttpStatus.CONFLICT);
 
   private final HttpStatus status;
 

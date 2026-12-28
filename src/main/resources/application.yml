@@ -111,7 +111,7 @@ spring:
 
 app:
   cloudinary:
-    # cloudinary://<api_key>:<api_secret>@<cloud_name>. Empty turns doctor photo upload off.
+    # cloudinary://<api_key>:<api_secret>@<cloud_name>. Empty turns photo upload off.
     url: ${CLOUDINARY_URL:}
   assistant:
     # Providers to try in order, e.g. deepseek,groq (also: gemini, ollama). Empty turns it off.

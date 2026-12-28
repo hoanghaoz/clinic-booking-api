@@ -67,10 +67,6 @@ class Doctor extends BaseAuditEntity {
   @Column(name = "bio", columnDefinition = "text")
   private String bio;
 
-  /** Public URL of the profile photo; null until an admin uploads one. */
-  @Column(name = "photo_url", columnDefinition = "text")
-  private String photoUrl;
-
   // BatchSize: a page of doctors loads all their specialty links in one query, not one per doctor.
   @OneToMany(mappedBy = "doctor", cascade = CascadeType.ALL, orphanRemoval = true)
   @BatchSize(size = PageParams.MAX_SIZE)

@@ -86,11 +86,10 @@ class DoctorMappingTest {
             "created_at",
             "updated_at",
             "experience",
-            "bio",
-            "photo_url");
+            "bio");
     assertThat(table.getColumns().stream().filter(Column::isNullable))
         .extracting(Column::getName)
-        .containsExactlyInAnyOrder("experience", "bio", "photo_url");
+        .containsExactlyInAnyOrder("experience", "bio");
     assertThat(column(table, "id").isIdentity()).isTrue();
     assertThat(column(table, "public_id").getSqlType(metadata)).isEqualTo("uuid");
     assertThat(column(table, "name").getLength()).isEqualTo(150L);

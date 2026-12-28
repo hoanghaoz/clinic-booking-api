@@ -164,10 +164,10 @@ class DoctorController {
   @AdminOnly
   @Operation(
       summary = "Tải ảnh đại diện của bác sĩ",
-      description = "Field `file`: JPG, PNG hoặc WebP, tối đa 2 MB. Thay thế ảnh cũ.")
+      description = "Field `file`: JPG, PNG hoặc WebP, tối đa 2 MB. Thay ảnh của tài khoản bác sĩ.")
   @ApiResponse(
       responseCode = "400",
-      description = "DOCTOR_PHOTO_INVALID — không phải JPG, PNG, WebP",
+      description = "PHOTO_INVALID — không phải JPG, PNG, WebP",
       content =
           @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.ERROR_SCHEMA)))
   @ApiResponse(
@@ -177,12 +177,12 @@ class DoctorController {
           @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.ERROR_SCHEMA)))
   @ApiResponse(
       responseCode = "502",
-      description = "DOCTOR_PHOTO_UPLOAD_FAILED — dịch vụ lưu ảnh lỗi",
+      description = "PHOTO_UPLOAD_FAILED — dịch vụ lưu ảnh lỗi",
       content =
           @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.ERROR_SCHEMA)))
   @ApiResponse(
       responseCode = "503",
-      description = "DOCTOR_PHOTO_UPLOAD_UNAVAILABLE — server chưa cấu hình lưu ảnh",
+      description = "PHOTO_UPLOAD_UNAVAILABLE — server chưa cấu hình lưu ảnh",
       content =
           @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.ERROR_SCHEMA)))
   ApiResult<DoctorResponse> uploadPhoto(

@@ -89,7 +89,7 @@ public final class DoctorDtos {
       Instant createdAt,
       Instant updatedAt) {
 
-    static DoctorResponse from(Doctor doctor) {
+    static DoctorResponse from(Doctor doctor, String photoUrl) {
       return new DoctorResponse(
           doctor.getId(),
           doctor.getUserId(),
@@ -98,7 +98,7 @@ public final class DoctorDtos {
           doctor.getDegree(),
           doctor.getExperience(),
           doctor.getBio(),
-          doctor.getPhotoUrl(),
+          photoUrl,
           doctor.getStatus(),
           doctor.getSpecialities().stream()
               .map(link -> DoctorSpecialtyResponse.from(link.getSpecialty()))

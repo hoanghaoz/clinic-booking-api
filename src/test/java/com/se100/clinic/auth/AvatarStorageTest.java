@@ -1,4 +1,4 @@
-package com.se100.clinic.doctor;
+package com.se100.clinic.auth;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -14,7 +14,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 /** Talks to a local stand-in for the Cloudinary upload API, never to the real service. */
-class DoctorPhotoStorageTest {
+class AvatarStorageTest {
 
   private static final byte[] IMAGE = {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, 0x01};
 
@@ -28,7 +28,7 @@ class DoctorPhotoStorageTest {
     }
   }
 
-  private DoctorPhotoStorage storageAnswering(int status, String body) throws IOException {
+  private AvatarStorage storageAnswering(int status, String body) throws IOException {
     server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
     server.createContext(
         "/",
@@ -43,12 +43,12 @@ class DoctorPhotoStorageTest {
           exchange.close();
         });
     server.start();
-    return new DoctorPhotoStorage(
+    return new AvatarStorage(
         "cloudinary://123:secret@demo?upload_prefix=http://127.0.0.1:"
             + server.getAddress().getPort());
   }
 
-  private static void assertFailsWith(DoctorErrorCode expected, Runnable call) {
+  private static void assertFailsWith(AuthErrorCode expected, Runnable call) {
     assertThatThrownBy(call::run)
         .isInstanceOf(BusinessException.class)
         .extracting(e -> ((BusinessException) e).getErrorCode())
@@ -57,35 +57,33 @@ class DoctorPhotoStorageTest {
 
   @Test
   void upload_shouldOverwriteTheSameAsset_andReturnItsSecureUrl() throws IOException {
-    DoctorPhotoStorage storage =
+    AvatarStorage storage =
         storageAnswering(200, "{\"secure_url\":\"https://res.cloudinary.com/demo/a.jpg\"}");
 
-    String url = storage.upload("doctors/abc", IMAGE);
+    String url = storage.upload("avatars/abc", IMAGE);
 
     assertThat(url).isEqualTo("https://res.cloudinary.com/demo/a.jpg");
     assertThat(requests).hasSize(1);
     assertThat(requests.getFirst())
         .startsWith("/v1_1/demo/image/upload")
-        .contains("doctors/abc", "name=\"overwrite\"");
+        .contains("avatars/abc", "name=\"overwrite\"");
   }
 
   @Test
   void upload_whenCloudinaryRejects_shouldFailWithUploadFailed() throws IOException {
-    DoctorPhotoStorage storage =
+    AvatarStorage storage =
         storageAnswering(401, "{\"error\":{\"message\":\"Invalid Signature\"}}");
 
-    assertFailsWith(
-        DoctorErrorCode.DOCTOR_PHOTO_UPLOAD_FAILED, () -> storage.upload("doctors/abc", IMAGE));
+    assertFailsWith(AuthErrorCode.PHOTO_UPLOAD_FAILED, () -> storage.upload("avatars/abc", IMAGE));
   }
 
   @Test
   void upload_whenNotConfiguredOrMalformed_shouldFailAsUnavailable() {
     for (String url : List.of("", "  ", "CLOUDINARY_URL=cloudinary://1:s@demo")) {
-      DoctorPhotoStorage storage = new DoctorPhotoStorage(url);
+      AvatarStorage storage = new AvatarStorage(url);
 
       assertFailsWith(
-          DoctorErrorCode.DOCTOR_PHOTO_UPLOAD_UNAVAILABLE,
-          () -> storage.upload("doctors/abc", IMAGE));
+          AuthErrorCode.PHOTO_UPLOAD_UNAVAILABLE, () -> storage.upload("avatars/abc", IMAGE));
     }
   }
 }

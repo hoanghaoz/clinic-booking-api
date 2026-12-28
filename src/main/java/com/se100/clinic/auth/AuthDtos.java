@@ -140,6 +140,11 @@ public final class AuthDtos {
   public record IssuedSession(
       TokenResponse tokenResponse, String refreshToken, long refreshExpiresIn) {}
 
+  /** The signed-in account's photo. */
+  @Schema(requiredProperties = {})
+  public record PhotoResponse(
+      @Schema(description = "URL ảnh đại diện, null nếu chưa tải lên") String photoUrl) {}
+
   public record AccountIdentity(Long userId, String username, String role) {}
 
   /** Enough for an admin to recognise an account when linking it to a profile. */

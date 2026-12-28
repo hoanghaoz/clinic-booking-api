@@ -2,6 +2,7 @@ package com.se100.clinic.doctor;
 
 import com.se100.clinic.auth.AuthDtos.AccountSummary;
 import com.se100.clinic.auth.AuthenticatedUserService;
+import com.se100.clinic.auth.AvatarService;
 import com.se100.clinic.auth.enums.UserRole;
 import com.se100.clinic.doctor.DoctorDtos.CreateDoctorRequest;
 import com.se100.clinic.doctor.DoctorDtos.DoctorResponse;
@@ -23,7 +24,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -60,14 +60,17 @@ public class DoctorService {
   private final DoctorRepository doctorRepository;
   private final SpecialtyRepository specialtyRepository;
   private final AuthenticatedUserService users;
+  private final AvatarService avatars;
 
   DoctorService(
       DoctorRepository doctorRepository,
       SpecialtyRepository specialtyRepository,
-      AuthenticatedUserService users) {
+      AuthenticatedUserService users,
+      AvatarService avatars) {
     this.doctorRepository = doctorRepository;
     this.specialtyRepository = specialtyRepository;
     this.users = users;
+    this.avatars = avatars;
   }
 
   @Transactional
@@ -88,7 +91,7 @@ public class DoctorService {
     }
     try {
       // saveAndFlush so constraint violations surface here (see SpecialtyService#create).
-      return DoctorResponse.from(doctorRepository.saveAndFlush(doctor));
+      return toResponse(doctorRepository.saveAndFlush(doctor));
     } catch (DataIntegrityViolationException e) {
       throw translateCreateViolation(e, request);
     }
@@ -104,9 +107,10 @@ public class DoctorService {
   @Transactional(readOnly = true)
   public Page<DoctorResponse> list(
       String keyword, Long specialtyId, EmployeeStatus status, Pageable pageable) {
-    return doctorRepository
-        .findAll(matching(keyword, specialtyId, status), pageable)
-        .map(DoctorResponse::from);
+    Page<Doctor> page = doctorRepository.findAll(matching(keyword, specialtyId, status), pageable);
+    // One query for the whole page's photos, not one per doctor.
+    Map<Long, String> photos = avatars.urlsOf(page.stream().map(Doctor::getUserId).toList());
+    return page.map(doctor -> DoctorResponse.from(doctor, photos.get(doctor.getUserId())));
   }
 
   /** Active DOCTOR accounts that have no doctor profile yet, for the "create doctor" form. */
@@ -118,7 +122,7 @@ public class DoctorService {
 
   @Transactional(readOnly = true)
   public DoctorResponse getById(Long id) {
-    return DoctorResponse.from(findOrThrow(id));
+    return toResponse(findOrThrow(id));
   }
 
   /**
@@ -159,7 +163,7 @@ public class DoctorService {
       }
       throw e;
     }
-    return DoctorResponse.from(doctor);
+    return toResponse(doctor);
   }
 
   /**
@@ -170,20 +174,13 @@ public class DoctorService {
   public DoctorResponse changeStatus(Long id, UpdateDoctorStatusRequest request) {
     Doctor doctor = findOrThrow(id);
     doctor.setStatus(request.status());
-    return DoctorResponse.from(doctor);
+    return toResponse(doctor);
   }
 
-  /** Stable identifier used to name the doctor's photo at the image host. */
+  /** The login account behind a doctor profile. */
   @Transactional(readOnly = true)
-  UUID publicIdOf(Long id) {
-    return findOrThrow(id).getPublicId();
-  }
-
-  @Transactional
-  DoctorResponse changePhoto(Long id, String photoUrl) {
-    Doctor doctor = findOrThrow(id);
-    doctor.setPhotoUrl(photoUrl);
-    return DoctorResponse.from(doctor);
+  Long userIdOf(Long id) {
+    return findOrThrow(id).getUserId();
   }
 
   /**
@@ -217,6 +214,10 @@ public class DoctorService {
 
   private static String blankToNull(String text) {
     return text == null || text.isBlank() ? null : text.strip();
+  }
+
+  private DoctorResponse toResponse(Doctor doctor) {
+    return DoctorResponse.from(doctor, avatars.urlOf(doctor.getUserId()).orElse(null));
   }
 
   private Doctor findOrThrow(Long id) {

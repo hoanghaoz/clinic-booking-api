@@ -1,4 +1,4 @@
-package com.se100.clinic.doctor;
+package com.se100.clinic.auth;
 
 import com.cloudinary.Cloudinary;
 import com.se100.clinic.shared.error.BusinessException;
@@ -12,18 +12,18 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 /**
- * Uploads doctor photos to Cloudinary. The connection URL holds the API secret, so neither it nor
+ * Uploads account photos to Cloudinary. The connection URL holds the API secret, so neither it nor
  * an SDK error message is ever logged or returned.
  */
 @Component
-class DoctorPhotoStorage {
+class AvatarStorage {
 
-  private static final Logger log = LoggerFactory.getLogger(DoctorPhotoStorage.class);
+  private static final Logger log = LoggerFactory.getLogger(AvatarStorage.class);
   private static final int TIMEOUT_SECONDS = 20;
 
   private final @Nullable Cloudinary cloudinary;
 
-  DoctorPhotoStorage(@Value("${app.cloudinary.url:}") String url) {
+  AvatarStorage(@Value("${app.cloudinary.url:}") String url) {
     this.cloudinary = connect(url.strip());
   }
 
@@ -35,7 +35,7 @@ class DoctorPhotoStorage {
   String upload(String publicId, byte[] image) {
     if (cloudinary == null) {
       throw new BusinessException(
-          DoctorErrorCode.DOCTOR_PHOTO_UPLOAD_UNAVAILABLE, "Chức năng tải ảnh chưa được cấu hình");
+          AuthErrorCode.PHOTO_UPLOAD_UNAVAILABLE, "Chức năng tải ảnh chưa được cấu hình");
     }
     try {
       // The SDK adds entries to this map, so it has to be mutable.
@@ -53,8 +53,7 @@ class DoctorPhotoStorage {
       log.warn("Photo upload failed: {}", e.getClass().getSimpleName());
     }
     throw new BusinessException(
-        DoctorErrorCode.DOCTOR_PHOTO_UPLOAD_FAILED,
-        "Tải ảnh lên không thành công, vui lòng thử lại");
+        AuthErrorCode.PHOTO_UPLOAD_FAILED, "Tải ảnh lên không thành công, vui lòng thử lại");
   }
 
   /** A missing or malformed URL only turns uploading off; the application still starts. */
