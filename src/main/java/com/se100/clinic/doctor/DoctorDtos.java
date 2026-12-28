@@ -15,6 +15,8 @@ public final class DoctorDtos {
 
   private DoctorDtos() {}
 
+  private static final int PROFILE_TEXT_MAX = 2000;
+
   public record CreateDoctorRequest(
       @Schema(description = "id tài khoản (module auth) đã được Admin cấp cho bác sĩ")
           @NotNull(message = "Tài khoản của bác sĩ không được để trống")
@@ -23,14 +25,29 @@ public final class DoctorDtos {
       @NotBlank(message = "Họ tên bác sĩ không được để trống") @Size(max = 150) String name,
       @NotBlank(message = "Học vị không được để trống") @Size(max = 100) String degree,
       @NotEmpty(message = "Bác sĩ phải có ít nhất một chuyên khoa")
-          List<@NotNull(message = "id chuyên khoa không được để trống") Long> specialtyIds) {}
+          List<@NotNull(message = "id chuyên khoa không được để trống") Long> specialtyIds,
+      @Schema(description = "Kinh nghiệm làm việc, có thể bỏ trống")
+          @Size(max = PROFILE_TEXT_MAX, message = "Kinh nghiệm tối đa 2000 ký tự")
+          String experience,
+      @Schema(description = "Giới thiệu bác sĩ, có thể bỏ trống")
+          @Size(max = PROFILE_TEXT_MAX, message = "Giới thiệu tối đa 2000 ký tự")
+          String bio) {}
 
-  /** Replaces name, degree and the WHOLE specialty list. Code and account cannot be changed. */
+  /**
+   * Replaces name, degree, profile texts and the WHOLE specialty list. Code and account cannot be
+   * changed.
+   */
   public record UpdateDoctorRequest(
       @NotBlank(message = "Họ tên bác sĩ không được để trống") @Size(max = 150) String name,
       @NotBlank(message = "Học vị không được để trống") @Size(max = 100) String degree,
       @NotEmpty(message = "Bác sĩ phải có ít nhất một chuyên khoa")
-          List<@NotNull(message = "id chuyên khoa không được để trống") Long> specialtyIds) {}
+          List<@NotNull(message = "id chuyên khoa không được để trống") Long> specialtyIds,
+      @Schema(description = "Kinh nghiệm làm việc; bỏ trống = xoá")
+          @Size(max = PROFILE_TEXT_MAX, message = "Kinh nghiệm tối đa 2000 ký tự")
+          String experience,
+      @Schema(description = "Giới thiệu bác sĩ; bỏ trống = xoá")
+          @Size(max = PROFILE_TEXT_MAX, message = "Giới thiệu tối đa 2000 ký tự")
+          String bio) {}
 
   public record UpdateDoctorStatusRequest(
       @NotNull(message = "Trạng thái không được để trống") EmployeeStatus status) {}
@@ -63,19 +80,25 @@ public final class DoctorDtos {
       String code,
       String name,
       String degree,
+      @Schema(description = "Kinh nghiệm làm việc, null nếu chưa nhập") String experience,
+      @Schema(description = "Giới thiệu, null nếu chưa nhập") String bio,
+      @Schema(description = "URL ảnh đại diện, null nếu chưa tải lên") String photoUrl,
       EmployeeStatus status,
       @Schema(description = "Chuyên khoa của bác sĩ, sắp xếp theo tên")
           List<DoctorSpecialtyResponse> specialties,
       Instant createdAt,
       Instant updatedAt) {
 
-    static DoctorResponse from(Doctor doctor) {
+    static DoctorResponse from(Doctor doctor, String photoUrl) {
       return new DoctorResponse(
           doctor.getId(),
           doctor.getUserId(),
           doctor.getCode(),
           doctor.getName(),
           doctor.getDegree(),
+          doctor.getExperience(),
+          doctor.getBio(),
+          photoUrl,
           doctor.getStatus(),
           doctor.getSpecialities().stream()
               .map(link -> DoctorSpecialtyResponse.from(link.getSpecialty()))

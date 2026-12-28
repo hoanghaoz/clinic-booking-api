@@ -15,7 +15,8 @@ truncate table
   patients, patient_medical_histories,
   doctor_schedules, doctor_schedule_slots,
   appointments, appointment_slots, appointment_histories, appointment_waitlists,
-  medical_visits, medical_orders,
+  appointment_reminder_milestones,
+  medical_visits, medical_orders, visit_feedbacks,
   companies, company_users, corporate_contracts, contract_packages, contract_members,
   invoices, invoice_items, payments, refunds,
   notifications, notification_preferences, patient_violations, outbox_messages

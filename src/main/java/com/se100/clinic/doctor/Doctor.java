@@ -61,6 +61,12 @@ class Doctor extends BaseAuditEntity {
   @Column(name = "degree", nullable = false, length = 100)
   private String degree;
 
+  @Column(name = "experience", columnDefinition = "text")
+  private String experience;
+
+  @Column(name = "bio", columnDefinition = "text")
+  private String bio;
+
   // BatchSize: a page of doctors loads all their specialty links in one query, not one per doctor.
   @OneToMany(mappedBy = "doctor", cascade = CascadeType.ALL, orphanRemoval = true)
   @BatchSize(size = PageParams.MAX_SIZE)

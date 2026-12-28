@@ -13,7 +13,13 @@ public enum AuthErrorCode implements ErrorCode {
   ACCOUNT_NOT_FOUND(HttpStatus.NOT_FOUND),
   /** Patients and companies register themselves and never change role. */
   ACCOUNT_ROLE_NOT_ALLOWED(HttpStatus.BAD_REQUEST),
-  OWN_ACCOUNT_PROTECTED(HttpStatus.CONFLICT);
+  OWN_ACCOUNT_PROTECTED(HttpStatus.CONFLICT),
+  /** The uploaded file is not a JPG, PNG or WebP image. */
+  PHOTO_INVALID(HttpStatus.BAD_REQUEST),
+  /** The image host rejected the upload or could not be reached. */
+  PHOTO_UPLOAD_FAILED(HttpStatus.BAD_GATEWAY),
+  /** No image host is configured on this server. */
+  PHOTO_UPLOAD_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE);
 
   private final HttpStatus status;
 

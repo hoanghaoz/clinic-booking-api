@@ -17,11 +17,13 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import java.io.IOException;
 import java.net.URI;
 import java.util.List;
 import java.util.Set;
 import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.data.domain.Sort;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -31,7 +33,9 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 /**
  * Doctor management (RES-04/RES-05, UC-11). Thin controller like {@link SpecialtyController}; all
@@ -47,8 +51,11 @@ class DoctorController {
 
   private final DoctorService doctorService;
 
-  DoctorController(DoctorService doctorService) {
+  private final DoctorPhotoService photoService;
+
+  DoctorController(DoctorService doctorService, DoctorPhotoService photoService) {
     this.doctorService = doctorService;
+    this.photoService = photoService;
   }
 
   @PostMapping
@@ -132,9 +139,10 @@ class DoctorController {
   @PutMapping("/{id}")
   @AdminOnly
   @Operation(
-      summary = "Cập nhật họ tên, học vị và danh sách chuyên khoa",
+      summary = "Cập nhật hồ sơ và danh sách chuyên khoa",
       description =
-          "`specialtyIds` THAY THẾ toàn bộ danh sách cũ. Mã bác sĩ và tài khoản không đổi được.")
+          "`specialtyIds` THAY THẾ toàn bộ danh sách cũ. `experience` và `bio` cũng bị ghi đè,"
+              + " bỏ trống là xoá. Mã bác sĩ và tài khoản không đổi được.")
   @ApiResponse(
       responseCode = "404",
       description = "DOCTOR_NOT_FOUND; SPECIALTY_NOT_FOUND",
@@ -150,6 +158,36 @@ class DoctorController {
   ApiResult<DoctorResponse> update(
       @PathVariable Long id, @Valid @RequestBody UpdateDoctorRequest request) {
     return ApiResult.of(doctorService.update(id, request));
+  }
+
+  @PutMapping(path = "/{id}/photo", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+  @AdminOnly
+  @Operation(
+      summary = "Tải ảnh đại diện của bác sĩ",
+      description = "Field `file`: JPG, PNG hoặc WebP, tối đa 2 MB. Thay ảnh của tài khoản bác sĩ.")
+  @ApiResponse(
+      responseCode = "400",
+      description = "PHOTO_INVALID — không phải JPG, PNG, WebP",
+      content =
+          @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.ERROR_SCHEMA)))
+  @ApiResponse(
+      responseCode = "404",
+      description = "DOCTOR_NOT_FOUND",
+      content =
+          @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.ERROR_SCHEMA)))
+  @ApiResponse(
+      responseCode = "502",
+      description = "PHOTO_UPLOAD_FAILED — dịch vụ lưu ảnh lỗi",
+      content =
+          @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.ERROR_SCHEMA)))
+  @ApiResponse(
+      responseCode = "503",
+      description = "PHOTO_UPLOAD_UNAVAILABLE — server chưa cấu hình lưu ảnh",
+      content =
+          @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.ERROR_SCHEMA)))
+  ApiResult<DoctorResponse> uploadPhoto(
+      @PathVariable Long id, @RequestPart("file") MultipartFile file) throws IOException {
+    return ApiResult.of(photoService.upload(id, file.getBytes()));
   }
 
   @PatchMapping("/{id}/status")

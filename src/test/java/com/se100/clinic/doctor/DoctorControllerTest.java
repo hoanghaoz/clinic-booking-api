@@ -7,6 +7,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -32,7 +33,9 @@ import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
@@ -41,13 +44,14 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 class DoctorControllerTest {
 
   @Mock private DoctorService doctorService;
+  @Mock private DoctorPhotoService photoService;
 
   private MockMvc mockMvc;
 
   @BeforeEach
   void setUp() {
     mockMvc =
-        MockMvcBuilders.standaloneSetup(new DoctorController(doctorService))
+        MockMvcBuilders.standaloneSetup(new DoctorController(doctorService, photoService))
             .setControllerAdvice(new GlobalExceptionHandler())
             .build();
   }
@@ -59,6 +63,9 @@ class DoctorControllerTest {
         code,
         "Bác sĩ " + code,
         "ThS.BS",
+        "10 năm khám nội",
+        "Giới thiệu",
+        null,
         status,
         List.of(new DoctorSpecialtyResponse(1L, "NOI", "Nội tổng quát", true)),
         Instant.EPOCH,
@@ -185,6 +192,60 @@ class DoctorControllerTest {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.data.id").value(3))
         .andExpect(jsonPath("$.data.userId").value(103));
+  }
+
+  @Test
+  void getById_returnsProfileFields() throws Exception {
+    when(doctorService.getById(3L)).thenReturn(response(3, "BS3", EmployeeStatus.WORKING));
+
+    mockMvc
+        .perform(get("/api/v1/doctors/3"))
+        .andExpect(jsonPath("$.data.experience").value("10 năm khám nội"))
+        .andExpect(jsonPath("$.data.bio").value("Giới thiệu"))
+        .andExpect(jsonPath("$.data.photoUrl").isEmpty());
+  }
+
+  @Test
+  void update_withTooLongProfileText_returns400() throws Exception {
+    String tooLong = "a".repeat(2001);
+    mockMvc
+        .perform(
+            put("/api/v1/doctors/3")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    "{\"name\":\"A\",\"degree\":\"TS\",\"specialtyIds\":[1],\"experience\":\""
+                        + tooLong
+                        + "\",\"bio\":\""
+                        + tooLong
+                        + "\"}"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.errors.length()").value(2));
+
+    verifyNoInteractions(doctorService);
+  }
+
+  @Test
+  void uploadPhoto_passesFileBytesToService() throws Exception {
+    byte[] bytes = {1, 2, 3};
+    when(photoService.upload(eq(3L), any())).thenReturn(response(3, "BS3", EmployeeStatus.WORKING));
+
+    mockMvc
+        .perform(
+            multipart(HttpMethod.PUT, "/api/v1/doctors/3/photo")
+                .file(new MockMultipartFile("file", "a.jpg", "image/jpeg", bytes)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.code").value("BS3"));
+
+    verify(photoService).upload(3L, bytes);
+  }
+
+  @Test
+  void uploadPhoto_withoutFilePart_returns400() throws Exception {
+    mockMvc
+        .perform(multipart(HttpMethod.PUT, "/api/v1/doctors/3/photo"))
+        .andExpect(status().isBadRequest());
+
+    verifyNoInteractions(photoService);
   }
 
   @Test

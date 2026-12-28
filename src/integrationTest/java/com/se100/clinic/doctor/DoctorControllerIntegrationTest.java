@@ -93,7 +93,7 @@ class DoctorControllerIntegrationTest extends AbstractAdminIntegrationTest {
     account(tag + "_off", "DOCTOR", "DISABLED");
     create(
         new CreateDoctorRequest(
-            linked, newTag(), "Bác sĩ đã gán", "BS", List.of(newSpecialty(newTag()))));
+            linked, newTag(), "Bác sĩ đã gán", "BS", List.of(newSpecialty(newTag())), null, null));
 
     var response =
         send(HttpMethod.GET, BASE + "/available-accounts?keyword=" + tag.toUpperCase(), null);
@@ -142,7 +142,8 @@ class DoctorControllerIntegrationTest extends AbstractAdminIntegrationTest {
             BASE,
             HttpMethod.POST,
             new HttpEntity<>(
-                new CreateDoctorRequest(userId, tag, "Nguyễn Văn A", "ThS.BS", List.of(tim, noi))),
+                new CreateDoctorRequest(
+                    userId, tag, "Nguyễn Văn A", "ThS.BS", List.of(tim, noi), null, null)),
             ONE);
     assertThat(created.getStatusCode()).isEqualTo(HttpStatus.CREATED);
     DoctorResponse doctor = created.getBody().data();
@@ -162,7 +163,7 @@ class DoctorControllerIntegrationTest extends AbstractAdminIntegrationTest {
     String tag = newTag();
     long userId = newDoctorAccount();
     long specialty = newSpecialty(tag);
-    create(new CreateDoctorRequest(userId, tag, "A", "BS", List.of(specialty)));
+    create(new CreateDoctorRequest(userId, tag, "A", "BS", List.of(specialty), null, null));
 
     // Account exists but is a patient -> cannot be linked to a doctor profile.
     String patientName = "p" + UUID.randomUUID().toString().replace("-", "");
@@ -179,7 +180,8 @@ class DoctorControllerIntegrationTest extends AbstractAdminIntegrationTest {
         send(
             HttpMethod.POST,
             BASE,
-            new CreateDoctorRequest(patientAccount, tag + "P", "A", "BS", List.of(specialty)));
+            new CreateDoctorRequest(
+                patientAccount, tag + "P", "A", "BS", List.of(specialty), null, null));
     assertThat(notDoctor.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
     assertThat(notDoctor.getBody()).containsEntry("code", "DOCTOR_USER_NOT_DOCTOR");
 
@@ -188,7 +190,7 @@ class DoctorControllerIntegrationTest extends AbstractAdminIntegrationTest {
         send(
             HttpMethod.POST,
             BASE,
-            new CreateDoctorRequest(-1L, tag + "X", "A", "BS", List.of(specialty)));
+            new CreateDoctorRequest(-1L, tag + "X", "A", "BS", List.of(specialty), null, null));
     assertThat(unknownUser.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
     assertThat(unknownUser.getBody()).containsEntry("code", "DOCTOR_USER_NOT_FOUND");
 
@@ -196,7 +198,8 @@ class DoctorControllerIntegrationTest extends AbstractAdminIntegrationTest {
         send(
             HttpMethod.POST,
             BASE,
-            new CreateDoctorRequest(newDoctorAccount(), tag, "B", "BS", List.of(specialty)));
+            new CreateDoctorRequest(
+                newDoctorAccount(), tag, "B", "BS", List.of(specialty), null, null));
     assertThat(sameCode.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
     assertThat(sameCode.getBody()).containsEntry("code", "DOCTOR_CODE_EXISTS");
 
@@ -204,7 +207,7 @@ class DoctorControllerIntegrationTest extends AbstractAdminIntegrationTest {
         send(
             HttpMethod.POST,
             BASE,
-            new CreateDoctorRequest(userId, tag + "Y", "B", "BS", List.of(specialty)));
+            new CreateDoctorRequest(userId, tag + "Y", "B", "BS", List.of(specialty), null, null));
     assertThat(sameAccount.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
     assertThat(sameAccount.getBody()).containsEntry("code", "DOCTOR_USER_ALREADY_LINKED");
 
@@ -212,7 +215,8 @@ class DoctorControllerIntegrationTest extends AbstractAdminIntegrationTest {
         send(
             HttpMethod.POST,
             BASE,
-            new CreateDoctorRequest(newDoctorAccount(), tag + "Z", "B", "BS", List.of(-5L)));
+            new CreateDoctorRequest(
+                newDoctorAccount(), tag + "Z", "B", "BS", List.of(-5L), null, null));
     assertThat(missingSpecialty.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
     assertThat(missingSpecialty.getBody()).containsEntry("code", "SPECIALTY_NOT_FOUND");
   }
@@ -224,14 +228,16 @@ class DoctorControllerIntegrationTest extends AbstractAdminIntegrationTest {
     long tim = newSpecialty(tag + "T");
     DoctorResponse a =
         create(
-            new CreateDoctorRequest(newDoctorAccount(), tag + "1", "A " + tag, "BS", List.of(noi)));
+            new CreateDoctorRequest(
+                newDoctorAccount(), tag + "1", "A " + tag, "BS", List.of(noi), null, null));
     DoctorResponse b =
         create(
             new CreateDoctorRequest(
-                newDoctorAccount(), tag + "2", "B " + tag, "BS", List.of(noi, tim)));
+                newDoctorAccount(), tag + "2", "B " + tag, "BS", List.of(noi, tim), null, null));
     DoctorResponse c =
         create(
-            new CreateDoctorRequest(newDoctorAccount(), tag + "3", "C " + tag, "BS", List.of(tim)));
+            new CreateDoctorRequest(
+                newDoctorAccount(), tag + "3", "C " + tag, "BS", List.of(tim), null, null));
     send(
         HttpMethod.PATCH,
         BASE + "/" + c.id() + "/status",
@@ -265,14 +271,17 @@ class DoctorControllerIntegrationTest extends AbstractAdminIntegrationTest {
     long s2 = newSpecialty(tag + "2");
     long s3 = newSpecialty(tag + "3");
     DoctorResponse doctor =
-        create(new CreateDoctorRequest(newDoctorAccount(), tag, "A", "BS", List.of(s1, s2)));
+        create(
+            new CreateDoctorRequest(
+                newDoctorAccount(), tag, "A", "BS", List.of(s1, s2), null, null));
 
     DoctorResponse updated =
         restTemplate
             .exchange(
                 BASE + "/" + doctor.id(),
                 HttpMethod.PUT,
-                new HttpEntity<>(new UpdateDoctorRequest("Tên mới", "TS.BS", List.of(s2, s3))),
+                new HttpEntity<>(
+                    new UpdateDoctorRequest("Tên mới", "TS.BS", List.of(s2, s3), null, null)),
                 ONE)
             .getBody()
             .data();
@@ -286,7 +295,8 @@ class DoctorControllerIntegrationTest extends AbstractAdminIntegrationTest {
             .exchange(
                 BASE + "/" + doctor.id(),
                 HttpMethod.PUT,
-                new HttpEntity<>(new UpdateDoctorRequest("Tên mới", "TS.BS", List.of(s1))),
+                new HttpEntity<>(
+                    new UpdateDoctorRequest("Tên mới", "TS.BS", List.of(s1), null, null)),
                 ONE)
             .getBody()
             .data();
@@ -299,14 +309,16 @@ class DoctorControllerIntegrationTest extends AbstractAdminIntegrationTest {
     long s1 = newSpecialty(tag + "1");
     long s2 = newSpecialty(tag + "2");
     DoctorResponse doctor =
-        create(new CreateDoctorRequest(newDoctorAccount(), tag, "A", "BS", List.of(s1, s2)));
+        create(
+            new CreateDoctorRequest(
+                newDoctorAccount(), tag, "A", "BS", List.of(s1, s2), null, null));
     insertSchedule(tag, doctor.id(), s1);
 
     var response =
         send(
             HttpMethod.PUT,
             BASE + "/" + doctor.id(),
-            new UpdateDoctorRequest("A", "BS", List.of(s2)));
+            new UpdateDoctorRequest("A", "BS", List.of(s2), null, null));
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
     assertThat(response.getBody()).containsEntry("code", "DOCTOR_SPECIALTY_IN_USE");
@@ -328,7 +340,8 @@ class DoctorControllerIntegrationTest extends AbstractAdminIntegrationTest {
         send(
             HttpMethod.POST,
             BASE,
-            new CreateDoctorRequest(newDoctorAccount(), tag, "A", "BS", List.of(active, inactive)));
+            new CreateDoctorRequest(
+                newDoctorAccount(), tag, "A", "BS", List.of(active, inactive), null, null));
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
     assertThat(response.getBody()).containsEntry("code", "SPECIALTY_INACTIVE");

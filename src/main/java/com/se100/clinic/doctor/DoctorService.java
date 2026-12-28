@@ -2,6 +2,7 @@ package com.se100.clinic.doctor;
 
 import com.se100.clinic.auth.AuthDtos.AccountSummary;
 import com.se100.clinic.auth.AuthenticatedUserService;
+import com.se100.clinic.auth.AvatarService;
 import com.se100.clinic.auth.enums.UserRole;
 import com.se100.clinic.doctor.DoctorDtos.CreateDoctorRequest;
 import com.se100.clinic.doctor.DoctorDtos.DoctorResponse;
@@ -59,14 +60,17 @@ public class DoctorService {
   private final DoctorRepository doctorRepository;
   private final SpecialtyRepository specialtyRepository;
   private final AuthenticatedUserService users;
+  private final AvatarService avatars;
 
   DoctorService(
       DoctorRepository doctorRepository,
       SpecialtyRepository specialtyRepository,
-      AuthenticatedUserService users) {
+      AuthenticatedUserService users,
+      AvatarService avatars) {
     this.doctorRepository = doctorRepository;
     this.specialtyRepository = specialtyRepository;
     this.users = users;
+    this.avatars = avatars;
   }
 
   @Transactional
@@ -79,13 +83,15 @@ public class DoctorService {
     }
     requireDoctorAccount(request.userId());
     Doctor doctor = new Doctor(request.userId(), request.code(), request.name(), request.degree());
+    doctor.setExperience(blankToNull(request.experience()));
+    doctor.setBio(blankToNull(request.bio()));
     for (Specialty specialty : loadSpecialties(request.specialtyIds()).values()) {
       requireActive(specialty);
       doctor.assignSpecialty(specialty);
     }
     try {
       // saveAndFlush so constraint violations surface here (see SpecialtyService#create).
-      return DoctorResponse.from(doctorRepository.saveAndFlush(doctor));
+      return toResponse(doctorRepository.saveAndFlush(doctor));
     } catch (DataIntegrityViolationException e) {
       throw translateCreateViolation(e, request);
     }
@@ -101,9 +107,10 @@ public class DoctorService {
   @Transactional(readOnly = true)
   public Page<DoctorResponse> list(
       String keyword, Long specialtyId, EmployeeStatus status, Pageable pageable) {
-    return doctorRepository
-        .findAll(matching(keyword, specialtyId, status), pageable)
-        .map(DoctorResponse::from);
+    Page<Doctor> page = doctorRepository.findAll(matching(keyword, specialtyId, status), pageable);
+    // One query for the whole page's photos, not one per doctor.
+    Map<Long, String> photos = avatars.urlsOf(page.stream().map(Doctor::getUserId).toList());
+    return page.map(doctor -> DoctorResponse.from(doctor, photos.get(doctor.getUserId())));
   }
 
   /** Active DOCTOR accounts that have no doctor profile yet, for the "create doctor" form. */
@@ -115,19 +122,21 @@ public class DoctorService {
 
   @Transactional(readOnly = true)
   public DoctorResponse getById(Long id) {
-    return DoctorResponse.from(findOrThrow(id));
+    return toResponse(findOrThrow(id));
   }
 
   /**
-   * Updates name/degree and REPLACES the specialty list with {@code request.specialtyIds()}.
-   * Specialties the doctor already has may stay even if they were deactivated since; newly added
-   * ones must be active.
+   * Updates name/degree/profile texts and REPLACES the specialty list with {@code
+   * request.specialtyIds()}. Specialties the doctor already has may stay even if they were
+   * deactivated since; newly added ones must be active.
    */
   @Transactional
   public DoctorResponse update(Long id, UpdateDoctorRequest request) {
     Doctor doctor = findOrThrow(id);
     doctor.setName(request.name());
     doctor.setDegree(request.degree());
+    doctor.setExperience(blankToNull(request.experience()));
+    doctor.setBio(blankToNull(request.bio()));
 
     Map<Long, Specialty> wanted = loadSpecialties(request.specialtyIds());
     // Diff instead of clear-and-re-add: Hibernate flushes inserts before deletes, so re-adding a
@@ -154,7 +163,7 @@ public class DoctorService {
       }
       throw e;
     }
-    return DoctorResponse.from(doctor);
+    return toResponse(doctor);
   }
 
   /**
@@ -165,7 +174,13 @@ public class DoctorService {
   public DoctorResponse changeStatus(Long id, UpdateDoctorStatusRequest request) {
     Doctor doctor = findOrThrow(id);
     doctor.setStatus(request.status());
-    return DoctorResponse.from(doctor);
+    return toResponse(doctor);
+  }
+
+  /** The login account behind a doctor profile. */
+  @Transactional(readOnly = true)
+  Long userIdOf(Long id) {
+    return findOrThrow(id).getUserId();
   }
 
   /**
@@ -195,6 +210,14 @@ public class DoctorService {
   @Transactional(readOnly = true)
   public Optional<Long> findWorkingDoctorIdByUserId(Long userId) {
     return doctorRepository.findByUserId(userId).filter(Doctor::isWorking).map(Doctor::getId);
+  }
+
+  private static String blankToNull(String text) {
+    return text == null || text.isBlank() ? null : text.strip();
+  }
+
+  private DoctorResponse toResponse(Doctor doctor) {
+    return DoctorResponse.from(doctor, avatars.urlOf(doctor.getUserId()).orElse(null));
   }
 
   private Doctor findOrThrow(Long id) {

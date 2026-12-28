@@ -75,11 +75,12 @@ class AccountMappingTest {
             "email_verified_at",
             "role",
             "status",
+            "avatar_url",
             "created_at",
             "updated_at");
-    assertThat(users.getColumns())
-        .filteredOn(column -> !column.getName().equals("email_verified_at"))
-        .allMatch(column -> !column.isNullable());
+    assertThat(users.getColumns().stream().filter(Column::isNullable))
+        .extracting(Column::getName)
+        .containsExactlyInAnyOrder("email_verified_at", "avatar_url");
     assertThat(column(users, "email_verified_at").isNullable()).isTrue();
     assertThat(column(users, "email_verified_at").getSqlType(metadata))
         .matches("timestamptz|timestamp(?:\\(\\d+\\))? with time zone");
