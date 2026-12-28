@@ -71,7 +71,7 @@ class DoctorServiceTest {
   }
 
   private static CreateDoctorRequest createRequest(List<Long> specialtyIds) {
-    return new CreateDoctorRequest(5L, "BS001", "Nguyễn Văn A", "ThS.BS", specialtyIds);
+    return new CreateDoctorRequest(5L, "BS001", "Nguyễn Văn A", "ThS.BS", specialtyIds, null, null);
   }
 
   /** What Spring throws when Postgres rejects a write, including the parsed constraint name. */
@@ -90,6 +90,48 @@ class DoctorServiceTest {
   }
 
   // ---- create ------------------------------------------------------------------------------
+
+  @Test
+  void create_shouldStoreTrimmedProfileText_andNullForBlank() {
+    when(specialtyRepository.findAllById(any())).thenReturn(List.of(specialty(1, "NOI", true)));
+    when(doctorRepository.saveAndFlush(any(Doctor.class)))
+        .thenAnswer(invocation -> invocation.getArgument(0));
+
+    DoctorResponse response =
+        doctorService.create(
+            new CreateDoctorRequest(
+                5L, "BS001", "A", "BS", List.of(1L), "  10 năm khám nội ", "   "));
+
+    assertThat(response.experience()).isEqualTo("10 năm khám nội");
+    assertThat(response.bio()).isNull();
+  }
+
+  @Test
+  void update_shouldReplaceProfileText() {
+    Doctor existing = doctor(1, specialty(1, "NOI", true));
+    existing.setExperience("cũ");
+    existing.setBio("cũ");
+    when(doctorRepository.findById(1L)).thenReturn(Optional.of(existing));
+    when(specialtyRepository.findAllById(any())).thenReturn(List.of(specialty(1, "NOI", true)));
+
+    DoctorResponse response =
+        doctorService.update(
+            1L, new UpdateDoctorRequest("A", "BS", List.of(1L), "15 năm tim mạch", null));
+
+    assertThat(response.experience()).isEqualTo("15 năm tim mạch");
+    assertThat(response.bio()).isNull();
+  }
+
+  @Test
+  void changePhoto_shouldSaveTheUrlOnTheDoctor() {
+    Doctor existing = doctor(1, specialty(1, "NOI", true));
+    when(doctorRepository.findById(1L)).thenReturn(Optional.of(existing));
+
+    DoctorResponse response = doctorService.changePhoto(1L, "https://img/1");
+
+    assertThat(response.photoUrl()).isEqualTo("https://img/1");
+    assertThat(existing.getPhotoUrl()).isEqualTo("https://img/1");
+  }
 
   @Test
   void create_shouldSaveWorkingDoctorWithSpecialties() {
@@ -238,7 +280,8 @@ class DoctorServiceTest {
     when(specialtyRepository.findAllById(any())).thenReturn(List.of(tim, nhi));
 
     DoctorResponse response =
-        doctorService.update(1L, new UpdateDoctorRequest("Tên mới", "TS.BS", List.of(2L, 3L)));
+        doctorService.update(
+            1L, new UpdateDoctorRequest("Tên mới", "TS.BS", List.of(2L, 3L), null, null));
 
     assertThat(response.name()).isEqualTo("Tên mới");
     assertThat(response.degree()).isEqualTo("TS.BS");
@@ -258,11 +301,16 @@ class DoctorServiceTest {
         .thenReturn(List.of(oldInactive))
         .thenReturn(List.of(oldInactive, newInactive));
 
-    assertThatCode(() -> doctorService.update(1L, new UpdateDoctorRequest("A", "BS", List.of(1L))))
+    assertThatCode(
+            () ->
+                doctorService.update(
+                    1L, new UpdateDoctorRequest("A", "BS", List.of(1L), null, null)))
         .doesNotThrowAnyException();
     assertFailsWith(
         SpecialtyErrorCode.SPECIALTY_INACTIVE,
-        () -> doctorService.update(1L, new UpdateDoctorRequest("A", "BS", List.of(1L, 2L))));
+        () ->
+            doctorService.update(
+                1L, new UpdateDoctorRequest("A", "BS", List.of(1L, 2L), null, null)));
   }
 
   @Test
@@ -277,7 +325,8 @@ class DoctorServiceTest {
 
     assertFailsWith(
         DoctorErrorCode.DOCTOR_SPECIALTY_IN_USE,
-        () -> doctorService.update(1L, new UpdateDoctorRequest("A", "BS", List.of(1L))));
+        () ->
+            doctorService.update(1L, new UpdateDoctorRequest("A", "BS", List.of(1L), null, null)));
   }
 
   // ---- status / requireAssignable ----------------------------------------------------------

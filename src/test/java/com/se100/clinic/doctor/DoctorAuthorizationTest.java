@@ -39,6 +39,13 @@ class DoctorAuthorizationTest {
 
   @Test
   @WithMockUser(roles = "DOCTOR")
+  void doctorCannotUploadDoctorPhoto() {
+    assertThatThrownBy(() -> doctors.uploadPhoto(1L, null))
+        .isInstanceOf(AccessDeniedException.class);
+  }
+
+  @Test
+  @WithMockUser(roles = "DOCTOR")
   void doctorCannotDeactivateSpecialty() {
     assertThatThrownBy(() -> specialties.deactivate(1L)).isInstanceOf(AccessDeniedException.class);
     verifyNoInteractions(specialtyService);
@@ -72,7 +79,7 @@ class DoctorAuthorizationTest {
 
     @Bean
     DoctorController doctorController(DoctorService service) {
-      return new DoctorController(service);
+      return new DoctorController(service, mock(DoctorPhotoService.class));
     }
 
     @Bean

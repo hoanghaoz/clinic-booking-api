@@ -23,6 +23,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -79,6 +80,8 @@ public class DoctorService {
     }
     requireDoctorAccount(request.userId());
     Doctor doctor = new Doctor(request.userId(), request.code(), request.name(), request.degree());
+    doctor.setExperience(blankToNull(request.experience()));
+    doctor.setBio(blankToNull(request.bio()));
     for (Specialty specialty : loadSpecialties(request.specialtyIds()).values()) {
       requireActive(specialty);
       doctor.assignSpecialty(specialty);
@@ -119,15 +122,17 @@ public class DoctorService {
   }
 
   /**
-   * Updates name/degree and REPLACES the specialty list with {@code request.specialtyIds()}.
-   * Specialties the doctor already has may stay even if they were deactivated since; newly added
-   * ones must be active.
+   * Updates name/degree/profile texts and REPLACES the specialty list with {@code
+   * request.specialtyIds()}. Specialties the doctor already has may stay even if they were
+   * deactivated since; newly added ones must be active.
    */
   @Transactional
   public DoctorResponse update(Long id, UpdateDoctorRequest request) {
     Doctor doctor = findOrThrow(id);
     doctor.setName(request.name());
     doctor.setDegree(request.degree());
+    doctor.setExperience(blankToNull(request.experience()));
+    doctor.setBio(blankToNull(request.bio()));
 
     Map<Long, Specialty> wanted = loadSpecialties(request.specialtyIds());
     // Diff instead of clear-and-re-add: Hibernate flushes inserts before deletes, so re-adding a
@@ -168,6 +173,19 @@ public class DoctorService {
     return DoctorResponse.from(doctor);
   }
 
+  /** Stable identifier used to name the doctor's photo at the image host. */
+  @Transactional(readOnly = true)
+  UUID publicIdOf(Long id) {
+    return findOrThrow(id).getPublicId();
+  }
+
+  @Transactional
+  DoctorResponse changePhoto(Long id, String photoUrl) {
+    Doctor doctor = findOrThrow(id);
+    doctor.setPhotoUrl(photoUrl);
+    return DoctorResponse.from(doctor);
+  }
+
   /**
    * For other modules (e.g. {@code schedule}, UC-12 E1): checks that the doctor exists, is WORKING
    * and has the given specialty. Throws {@code DOCTOR_NOT_FOUND}, {@code DOCTOR_NOT_WORKING} or
@@ -195,6 +213,10 @@ public class DoctorService {
   @Transactional(readOnly = true)
   public Optional<Long> findWorkingDoctorIdByUserId(Long userId) {
     return doctorRepository.findByUserId(userId).filter(Doctor::isWorking).map(Doctor::getId);
+  }
+
+  private static String blankToNull(String text) {
+    return text == null || text.isBlank() ? null : text.strip();
   }
 
   private Doctor findOrThrow(Long id) {

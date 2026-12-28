@@ -84,8 +84,13 @@ class DoctorMappingTest {
             "status",
             "degree",
             "created_at",
-            "updated_at");
-    assertThat(table.getColumns()).allMatch(column -> !column.isNullable());
+            "updated_at",
+            "experience",
+            "bio",
+            "photo_url");
+    assertThat(table.getColumns().stream().filter(Column::isNullable))
+        .extracting(Column::getName)
+        .containsExactlyInAnyOrder("experience", "bio", "photo_url");
     assertThat(column(table, "id").isIdentity()).isTrue();
     assertThat(column(table, "public_id").getSqlType(metadata)).isEqualTo("uuid");
     assertThat(column(table, "name").getLength()).isEqualTo(150L);
