@@ -4,6 +4,12 @@
 # spring.profiles.active mặc định là "dev" để chạy `./gradlew bootRun` local không cần
 # truyền thêm flag gì — set biến môi trường SPRING_PROFILES_ACTIVE=prod khi deploy thật.
 spring:
+  http:
+    clients:
+      imperative:
+        # The Cloudinary SDK brings Apache HttpClient, which Spring Boot would pick up on its own and
+        # which allows only 5 concurrent connections per host. Keep the JDK client.
+        factory: jdk
   servlet:
     multipart:
       max-file-size: 2MB
