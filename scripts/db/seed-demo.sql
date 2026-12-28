@@ -140,6 +140,58 @@ from (values
 join users u on u.username = v.username
 on conflict do nothing;
 
+-- Public doctor profile: introduction and photo. The photos are AI-generated portraits of these
+-- fictional doctors, hosted at fixed paths so that a re-run restores them.
+
+create temporary table demo_doctor_profiles (
+  code text, bio text, photo_url text
+) on commit drop;
+
+insert into demo_doctor_profiles values
+  ('BS001',
+   'Theo dõi và điều trị các bệnh nội khoa mạn tính như tăng huyết áp, đái tháo đường, rối loạn mỡ máu. Chú trọng giải thích rõ kết quả để người bệnh chủ động chăm sóc sức khỏe.',
+   'https://res.cloudinary.com/def7hpqvd/image/upload/v1798472174/demo/doctors/BS001.png'),
+  ('BS002',
+   'Khám và tư vấn dinh dưỡng, tiêm chủng, các bệnh hô hấp và tiêu hóa thường gặp ở trẻ. Nhẹ nhàng với trẻ và dành thời gian hướng dẫn phụ huynh chăm con tại nhà.',
+   'https://res.cloudinary.com/def7hpqvd/image/upload/v1798472176/demo/doctors/BS002.jpg'),
+  ('BS003',
+   'Chuyên đánh giá nguy cơ tim mạch, điều trị tăng huyết áp, bệnh mạch vành và rối loạn nhịp tim. Hướng dẫn người bệnh phòng ngừa biến cố lâu dài.',
+   'https://res.cloudinary.com/def7hpqvd/image/upload/v1798472178/demo/doctors/BS003.jpg'),
+  ('BS004',
+   'Điều trị mụn, viêm da cơ địa, nấm da và các bệnh về tóc, móng. Tư vấn chăm sóc da phù hợp với từng người, hạn chế dùng thuốc không cần thiết.',
+   'https://res.cloudinary.com/def7hpqvd/image/upload/v1798472180/demo/doctors/BS004.jpg'),
+  ('BS005',
+   'Khám và điều trị viêm mũi xoang, viêm họng, viêm tai giữa, rối loạn giọng nói. Thực hiện nội soi tai mũi họng khi cần chẩn đoán.',
+   'https://res.cloudinary.com/def7hpqvd/image/upload/v1798472183/demo/doctors/BS005.jpg'),
+  ('BS006',
+   'Khám phụ khoa định kỳ, theo dõi thai kỳ và tư vấn sức khỏe sinh sản. Lắng nghe, tôn trọng sự riêng tư của người bệnh.',
+   'https://res.cloudinary.com/def7hpqvd/image/upload/v1798472185/demo/doctors/BS006.jpg'),
+  ('BS007',
+   'Điều trị thoái hóa khớp, viêm khớp, đau cột sống và loãng xương. Kết hợp thuốc với hướng dẫn vận động để người bệnh sinh hoạt thoải mái hơn.',
+   'https://res.cloudinary.com/def7hpqvd/image/upload/v1798472188/demo/doctors/BS007.jpg'),
+  ('BS008',
+   'Đo thị lực, khám tật khúc xạ, khô mắt và các bệnh mắt thường gặp. Tư vấn bảo vệ mắt cho người làm việc nhiều với màn hình.',
+   'https://res.cloudinary.com/def7hpqvd/image/upload/v1798472190/demo/doctors/BS008.jpg'),
+  ('BS009',
+   'Khám nội tổng quát và tim mạch, theo dõi người bệnh có nhiều bệnh nền. Ưu tiên phát hiện sớm và giải thích hướng điều trị dễ hiểu.',
+   'https://res.cloudinary.com/def7hpqvd/image/upload/v1798472192/demo/doctors/BS009.jpg'),
+  ('BS010',
+   'Khám bệnh nội khoa và nhi thường gặp, tư vấn phòng bệnh cho cả gia đình. Tận tâm, kiên nhẫn với người bệnh ở mọi độ tuổi.',
+   'https://res.cloudinary.com/def7hpqvd/image/upload/v1798472194/demo/doctors/BS010.jpg');
+
+update doctors d
+set bio = p.bio,
+    updated_at = now()
+from demo_doctor_profiles p, users u
+where d.code = p.code and u.id = d.user_id and u.username like 'demo\_bs%';
+
+update users u
+set avatar_url = p.photo_url,
+    updated_at = now()
+from demo_doctor_profiles p
+join doctors d on d.code = p.code
+where u.id = d.user_id and u.username like 'demo\_bs%';
+
 insert into doctor_specialities (doctor_id, specialty_id)
 select d.id, s.id
 from (values
@@ -284,7 +336,11 @@ insert into demo_packages values
    'Thông báo trước nếu đang mang thai hoặc nghi ngờ mang thai.',
    array['CXK'],
    array['Khám cơ xương khớp', 'Đo mật độ xương DXA', 'X-quang hai khớp gối',
-         'Calci máu', 'Vitamin D', 'Albumin máu']);
+         'Calci máu', 'Vitamin D', 'Albumin máu']),
+  -- Cheap on purpose: with DEPOSIT_PERCENT=100 it asks for 5,000 VND, to try a real SePay transfer.
+  ('GOI-SEPAY', 'Gói khám thử thanh toán', 'STANDARD', 'BOTH', 0, null, 20, 5000,
+   'Gói giá nhỏ dùng để thử thanh toán chuyển khoản.', null,
+   array['NOI'], array['Khám nội tổng quát']);
 
 insert into medical_packages (public_id, code, name)
 select gen_random_uuid(), p.code, p.name from demo_packages p
@@ -562,7 +618,7 @@ union all select 'patients', count(*) from patients p join users u on u.id = p.u
   where u.username like 'demo\_bn%'
 union all select 'packages', count(*) from medical_packages
   where code in ('GOI-TQ-CB', 'GOI-TQ-NC', 'GOI-TQ-NAM-TC', 'GOI-TQ-NU-TC',
-                 'GOI-TIM', 'GOI-PK', 'GOI-NHI', 'GOI-TIENHONNHAN', 'GOI-CXK-50')
+                 'GOI-TIM', 'GOI-PK', 'GOI-NHI', 'GOI-TIENHONNHAN', 'GOI-CXK-50', 'GOI-SEPAY')
 union all select 'schedules', count(*) from doctor_schedules s join doctors d on d.id = s.doctor_id
   join users u on u.id = d.user_id where u.username like 'demo\_bs%'
 union all select 'slots', count(*) from doctor_schedule_slots x
