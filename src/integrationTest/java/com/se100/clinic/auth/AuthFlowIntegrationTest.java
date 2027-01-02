@@ -1,13 +1,18 @@
 package com.se100.clinic.auth;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.timeout;
+import static org.mockito.Mockito.verify;
 
 import com.se100.clinic.AbstractIntegrationTest;
+import com.se100.clinic.shared.mail.Mail;
+import com.se100.clinic.shared.mail.MailService;
 import java.net.HttpCookie;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpEntity;
@@ -16,6 +21,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 @TestPropertySource(
     properties = {
@@ -24,6 +30,27 @@ import org.springframework.test.context.TestPropertySource;
     })
 class AuthFlowIntegrationTest extends AbstractIntegrationTest {
   @Autowired private JdbcTemplate jdbc;
+
+  @MockitoBean private MailService mailService;
+
+  /** Confirms a sign-up with the code mailed to that address. */
+  @SuppressWarnings("unchecked")
+  private void confirm(String email, ResponseEntity<Map<String, Object>> signUp) {
+    assertThat(signUp.getStatusCode().value()).isEqualTo(202);
+    String token = ((Map<String, String>) signUp.getBody().get("data")).get("registrationToken");
+    ArgumentCaptor<Mail> sent = ArgumentCaptor.forClass(Mail.class);
+    verify(mailService, timeout(5000).atLeastOnce()).send(sent.capture());
+    String code =
+        sent.getAllValues().stream()
+            .filter(mail -> mail.to().equals(email))
+            .findFirst()
+            .orElseThrow()
+            .code();
+    var verified =
+        postJson(
+            "/api/v1/auth/verify-email", Map.of("registrationToken", token, "code", code), null);
+    assertThat(verified.getStatusCode().value()).isEqualTo(204);
+  }
 
   private ResponseEntity<Map<String, Object>> postJson(
       String path, Object body, String refreshCookie) {
@@ -68,21 +95,21 @@ class AuthFlowIntegrationTest extends AbstractIntegrationTest {
                 "role",
                 "PATIENT"),
             null);
-    assertThat(patientCreated.getStatusCode().value()).isEqualTo(201);
-    assertThat(patientCreated.getHeaders().getLocation()).isNotNull();
     @SuppressWarnings("unchecked")
     Map<String, Object> patientData = (Map<String, Object>) patientCreated.getBody().get("data");
-    assertThat(patientData)
-        .containsEntry("email", patientEmail)
-        .containsEntry("role", "PATIENT")
-        .containsEntry("status", "ACTIVE");
+    assertThat(patientData).containsEntry("email", patientEmail).containsKey("registrationToken");
+    confirm(patientEmail, patientCreated);
+    assertThat(
+            jdbc.queryForObject(
+                "select role from users where email = ?", String.class, patientEmail))
+        .isEqualTo("PATIENT");
 
     var companyCreated =
         postJson(
             "/api/v1/auth/register",
             Map.of("email", companyEmail, "password", "Password123!", "role", "COMPANY"),
             null);
-    assertThat(companyCreated.getStatusCode().value()).isEqualTo(201);
+    assertThat(companyCreated.getStatusCode().value()).isEqualTo(202);
 
     var duplicateEmail =
         postJson(
@@ -123,16 +150,12 @@ class AuthFlowIntegrationTest extends AbstractIntegrationTest {
     String email = "flow_" + suffix + "@example.com";
     String password = "StrongPassword123!";
 
-    assertThat(
-            postJson(
-                    "/api/v1/auth/register",
-                    Map.of("email", email, "password", password, "role", "PATIENT"),
-                    null)
-                .getStatusCode()
-                .value())
-        .isEqualTo(201);
-    // Email verification has its own test; here the account is simply marked verified.
-    jdbc.update("update users set email_verified_at = now() where email = ?", email);
+    confirm(
+        email,
+        postJson(
+            "/api/v1/auth/register",
+            Map.of("email", email, "password", password, "role", "PATIENT"),
+            null));
 
     // 1. Login session 1 (e.g. Device A) and session 2 (e.g. Device B)
     var login1 =
