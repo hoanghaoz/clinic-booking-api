@@ -148,6 +148,8 @@ app:
       ttl: 10m
       max-attempts: 5
       resend-cooldown: 60s
+      # How long a sign-up waits for its code before the form must be filled in again.
+      registration-ttl: 1h
       # Secret mixed into the stored code hash; at least 32 bytes. Required whenever JWT is enabled.
       pepper: ${OTP_PEPPER:}
   # Dùng cho @Scheduled(zone=...) và spring.jackson.time-zone — đổi 1 chỗ, áp dụng toàn app.

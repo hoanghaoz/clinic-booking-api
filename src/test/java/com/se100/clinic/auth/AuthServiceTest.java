@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -17,10 +18,12 @@ import com.se100.clinic.shared.error.CommonErrorCode;
 import com.se100.clinic.shared.error.ConflictException;
 import com.se100.clinic.shared.error.FieldViolation;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
 import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -44,6 +47,10 @@ class AuthServiceTest {
   @Mock private ApplicationEventPublisher events;
   @Mock private OtpStore otpStore;
 
+  private final AtomicLong nanos = new AtomicLong();
+  private final PendingRegistrations pending =
+      new PendingRegistrations(Duration.ofHours(1), Duration.ofSeconds(60), nanos::get);
+
   private JwtTokenService jwtTokenService;
   private AuthService authService;
 
@@ -52,51 +59,62 @@ class AuthServiceTest {
     jwtTokenService = new JwtTokenService(SECRET, "clinic-booking-api", "clinic-booking-api", 900);
     authService =
         new AuthService(
-            userRepository, refreshTokenRepository, jwtTokenService, events, otpStore, 604800);
+            userRepository,
+            refreshTokenRepository,
+            jwtTokenService,
+            events,
+            otpStore,
+            pending,
+            604800);
+  }
+
+  private static AuthDtos.RegisterRequest signUp(String username, String email) {
+    return new AuthDtos.RegisterRequest(username, email, "Password123!", UserRole.PATIENT);
+  }
+
+  private void advance(Duration time) {
+    nanos.addAndGet(time.toNanos());
   }
 
   @Test
-  void register_patientAndCompany_hashesPasswordNormalizesEmailAndSavesActiveUser() {
-    when(userRepository.existsByEmailIgnoreCase("patient@example.com")).thenReturn(false);
-    when(userRepository.existsByUsernameIgnoreCase("patient_01")).thenReturn(false);
-    when(userRepository.saveAndFlush(any(User.class))).thenAnswer(AuthServiceTest::saved);
-
+  void register_shouldKeepSignUpPending_andSaveNoAccount() {
     AuthDtos.RegisterResponse response =
-        authService.register(
-            new AuthDtos.RegisterRequest(
-                "  patient_01 ", "  Patient@Example.com ", "Password123!", UserRole.PATIENT));
-
-    ArgumentCaptor<User> savedUser = ArgumentCaptor.forClass(User.class);
-    verify(userRepository).saveAndFlush(savedUser.capture());
-    User persisted = savedUser.getValue();
-
-    assertThat(persisted.getUsername()).isEqualTo("patient_01");
-    assertThat(persisted.getEmail()).isEqualTo("patient@example.com");
-    assertThat(persisted.getRole()).isEqualTo(UserRole.PATIENT);
-    assertThat(persisted.getStatus()).isEqualTo(UserStatus.ACTIVE);
-    assertThat(persisted.getPasswordHashed()).isNotEqualTo("Password123!");
-    assertThat(new BCryptPasswordEncoder().matches("Password123!", persisted.getPasswordHashed()))
-        .isTrue();
+        authService.register(signUp("  patient_01 ", "  Patient@Example.com "));
 
     assertThat(response.email()).isEqualTo("patient@example.com");
-    assertThat(response.role()).isEqualTo(UserRole.PATIENT);
-    assertThat(response.status()).isEqualTo(UserStatus.ACTIVE);
+    PendingRegistrations.Pending kept = pending.find(response.registrationToken()).orElseThrow();
+    assertThat(kept.username()).isEqualTo("patient_01");
+    assertThat(kept.role()).isEqualTo(UserRole.PATIENT);
+    assertThat(new BCryptPasswordEncoder().matches("Password123!", kept.passwordHash())).isTrue();
+    verify(events)
+        .publishEvent(
+            new OtpRequested(
+                kept.otpSubjectId(), "patient@example.com", OtpPurpose.EMAIL_VERIFICATION));
+    verify(userRepository, never()).saveAndFlush(any());
   }
 
   @Test
   void register_companyWithNullUsername_defaultsUsernameToEmail() {
-    when(userRepository.existsByEmailIgnoreCase("hr@company.vn")).thenReturn(false);
-    when(userRepository.existsByUsernameIgnoreCase("hr@company.vn")).thenReturn(false);
-    when(userRepository.saveAndFlush(any(User.class))).thenAnswer(AuthServiceTest::saved);
-
     AuthDtos.RegisterResponse response =
         authService.register(
             new AuthDtos.RegisterRequest(
                 null, "HR@company.vn", "CompanyPass123", UserRole.COMPANY));
 
-    assertThat(response.username()).isEqualTo("hr@company.vn");
-    assertThat(response.email()).isEqualTo("hr@company.vn");
-    assertThat(response.role()).isEqualTo(UserRole.COMPANY);
+    PendingRegistrations.Pending kept = pending.find(response.registrationToken()).orElseThrow();
+    assertThat(kept.username()).isEqualTo("hr@company.vn");
+    assertThat(kept.role()).isEqualTo(UserRole.COMPANY);
+  }
+
+  @Test
+  void register_shouldThrowOtpCooldown_whenSameAddressWasJustMailed() {
+    authService.register(signUp("first", "same@example.com"));
+
+    assertThatThrownBy(() -> authService.register(signUp("second", "same@example.com")))
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            ex -> assertThat(ex.getErrorCode()).isEqualTo(AuthErrorCode.OTP_COOLDOWN));
+
+    verify(events).publishEvent(any(OtpRequested.class));
   }
 
   @ParameterizedTest
@@ -135,26 +153,6 @@ class AuthServiceTest {
             ex -> assertThat(ex.getErrorCode()).isEqualTo(AuthErrorCode.EMAIL_EXISTS));
 
     verify(userRepository, never()).saveAndFlush(any());
-  }
-
-  @Test
-  void register_dbUniqueViolationOnEmail_translatesTo409EmailExists() {
-    when(userRepository.existsByEmailIgnoreCase("race@example.com")).thenReturn(false);
-    when(userRepository.existsByUsernameIgnoreCase("race@example.com")).thenReturn(false);
-    SQLException sqlEx = new SQLException("duplicate key", "23505");
-    ConstraintViolationException cve =
-        new ConstraintViolationException("duplicate email", sqlEx, "users_email_key");
-    when(userRepository.saveAndFlush(any(User.class)))
-        .thenThrow(new DataIntegrityViolationException("duplicate", cve));
-
-    assertThatThrownBy(
-            () ->
-                authService.register(
-                    new AuthDtos.RegisterRequest(
-                        null, "race@example.com", "Password123!", UserRole.PATIENT)))
-        .isInstanceOfSatisfying(
-            ConflictException.class,
-            ex -> assertThat(ex.getErrorCode()).isEqualTo(AuthErrorCode.EMAIL_EXISTS));
   }
 
   @Test
@@ -304,20 +302,6 @@ class AuthServiceTest {
   }
 
   @Test
-  void register_shouldPublishVerificationRequest_andStartCooldown() {
-    when(userRepository.existsByEmailIgnoreCase("new@example.com")).thenReturn(false);
-    when(userRepository.existsByUsernameIgnoreCase("new@example.com")).thenReturn(false);
-    when(userRepository.saveAndFlush(any(User.class))).thenAnswer(AuthServiceTest::saved);
-
-    authService.register(
-        new AuthDtos.RegisterRequest(null, "New@Example.com", "Password123!", UserRole.PATIENT));
-
-    verify(otpStore).tryAcquireCooldown(99L, OtpPurpose.EMAIL_VERIFICATION);
-    verify(events)
-        .publishEvent(new OtpRequested(99L, "new@example.com", OtpPurpose.EMAIL_VERIFICATION));
-  }
-
-  @Test
   void login_shouldThrowEmailNotVerified_whenPasswordCorrectButEmailUnverified() {
     when(userRepository.findByUsernameOrEmail("patient01"))
         .thenReturn(List.of(unverifiedUser(10L, "patient01@example.com")));
@@ -343,91 +327,119 @@ class AuthServiceTest {
             ex -> assertThat(ex.getErrorCode()).isEqualTo(AuthErrorCode.INVALID_CREDENTIALS));
   }
 
-  @Test
-  void verifyEmail_shouldMarkEmailVerified_whenCodeIsCorrect() {
-    User user = unverifiedUser(10L, "patient01@example.com");
-    when(userRepository.findAllByEmailIgnoreCase("patient01@example.com"))
-        .thenReturn(List.of(user));
-    when(otpStore.verifyAndConsume(10L, OtpPurpose.EMAIL_VERIFICATION, "123456")).thenReturn(true);
-
-    authService.verifyEmail(new AuthDtos.VerifyEmailRequest(" Patient01@Example.com ", "123456"));
-
-    assertThat(user.getEmailVerifiedAt()).isNotNull();
-    verify(userRepository).save(user);
+  private AuthDtos.VerifyEmailRequest confirm(String token) {
+    return new AuthDtos.VerifyEmailRequest(token, "123456");
   }
 
-  @Test
-  void verifyEmail_shouldThrowInvalidOtp_whenCodeIsWrong() {
-    User user = unverifiedUser(10L, "patient01@example.com");
-    when(userRepository.findAllByEmailIgnoreCase("patient01@example.com"))
-        .thenReturn(List.of(user));
-    when(otpStore.verifyAndConsume(10L, OtpPurpose.EMAIL_VERIFICATION, "000000")).thenReturn(false);
+  private PendingRegistrations.Pending pendingSignUp(String username, String email) {
+    String token = authService.register(signUp(username, email)).registrationToken();
+    return pending.find(token).orElseThrow();
+  }
 
-    assertThatThrownBy(
-            () ->
-                authService.verifyEmail(
-                    new AuthDtos.VerifyEmailRequest("patient01@example.com", "000000")))
+  private void acceptCodeOf(PendingRegistrations.Pending signUp) {
+    when(otpStore.verifyAndConsume(signUp.otpSubjectId(), OtpPurpose.EMAIL_VERIFICATION, "123456"))
+        .thenReturn(true);
+  }
+
+  private void assertRejected(AuthDtos.VerifyEmailRequest request, AuthErrorCode code) {
+    assertThatThrownBy(() -> authService.verifyEmail(request))
         .isInstanceOfSatisfying(
-            BusinessException.class,
-            ex -> assertThat(ex.getErrorCode()).isEqualTo(AuthErrorCode.INVALID_OTP));
-
-    assertThat(user.getEmailVerifiedAt()).isNull();
-    verify(userRepository, never()).save(any());
+            BusinessException.class, ex -> assertThat(ex.getErrorCode()).isEqualTo(code));
   }
 
   @Test
-  void verifyEmail_shouldThrowSameInvalidOtp_whenEmailUnknownOrAccountDisabled() {
-    User disabled = unverifiedUser(11L, "off@example.com");
-    disabled.setStatus(UserStatus.DISABLED);
-    when(userRepository.findAllByEmailIgnoreCase("nobody@example.com")).thenReturn(List.of());
-    when(userRepository.findAllByEmailIgnoreCase("off@example.com")).thenReturn(List.of(disabled));
+  void verifyEmail_shouldCreateVerifiedAccount_whenCodeIsCorrect() {
+    PendingRegistrations.Pending signUp = pendingSignUp("patient_01", "patient@example.com");
+    acceptCodeOf(signUp);
+    when(userRepository.saveAndFlush(any(User.class))).thenAnswer(AuthServiceTest::saved);
 
-    for (String email : List.of("nobody@example.com", "off@example.com")) {
-      assertThatThrownBy(
-              () -> authService.verifyEmail(new AuthDtos.VerifyEmailRequest(email, "123456")))
-          .isInstanceOfSatisfying(
-              BusinessException.class,
-              ex -> assertThat(ex.getErrorCode()).isEqualTo(AuthErrorCode.INVALID_OTP));
-    }
+    authService.verifyEmail(confirm(signUp.token()));
+
+    ArgumentCaptor<User> savedUser = ArgumentCaptor.forClass(User.class);
+    verify(userRepository).saveAndFlush(savedUser.capture());
+    User created = savedUser.getValue();
+    assertThat(created.getUsername()).isEqualTo("patient_01");
+    assertThat(created.getEmail()).isEqualTo("patient@example.com");
+    assertThat(created.getRole()).isEqualTo(UserRole.PATIENT);
+    assertThat(created.getStatus()).isEqualTo(UserStatus.ACTIVE);
+    assertThat(created.getPasswordHashed()).isEqualTo(signUp.passwordHash());
+    assertThat(created.getEmailVerifiedAt()).isNotNull();
+    // The token is spent.
+    assertThat(pending.find(signUp.token())).isEmpty();
+  }
+
+  @Test
+  void verifyEmail_shouldSaveNothing_andKeepTheSignUp_whenCodeIsWrong() {
+    PendingRegistrations.Pending signUp = pendingSignUp("patient_01", "patient@example.com");
+
+    assertRejected(confirm(signUp.token()), AuthErrorCode.INVALID_OTP);
+
+    verify(userRepository, never()).saveAndFlush(any());
+    assertThat(pending.find(signUp.token())).isPresent();
+  }
+
+  @Test
+  void verifyEmail_shouldThrowSameInvalidOtp_whenTokenIsUnknown() {
+    assertRejected(confirm("no-such-token"), AuthErrorCode.INVALID_OTP);
 
     verifyNoInteractions(otpStore);
   }
 
   @Test
-  void resendVerification_shouldPublishRequest_whenUnverifiedAndCooldownFree() {
-    when(userRepository.findAllByEmailIgnoreCase("patient01@example.com"))
-        .thenReturn(List.of(unverifiedUser(10L, "patient01@example.com")));
-    when(otpStore.tryAcquireCooldown(10L, OtpPurpose.EMAIL_VERIFICATION)).thenReturn(true);
+  void verifyEmail_shouldThrowEmailExists_whenAddressWasTakenWhileWaiting() {
+    PendingRegistrations.Pending signUp = pendingSignUp("patient_01", "patient@example.com");
+    acceptCodeOf(signUp);
+    when(userRepository.existsByEmailIgnoreCase("patient@example.com")).thenReturn(true);
 
-    authService.resendVerification(new AuthDtos.ResendVerificationRequest("Patient01@example.com"));
+    assertRejected(confirm(signUp.token()), AuthErrorCode.EMAIL_EXISTS);
 
-    verify(events)
+    verify(userRepository, never()).saveAndFlush(any());
+  }
+
+  @Test
+  void verifyEmail_shouldThrowUsernameExists_whenNameWasTakenWhileWaiting() {
+    PendingRegistrations.Pending signUp = pendingSignUp("patient_01", "patient@example.com");
+    acceptCodeOf(signUp);
+    when(userRepository.existsByUsernameIgnoreCase("patient_01")).thenReturn(true);
+
+    assertRejected(confirm(signUp.token()), AuthErrorCode.USERNAME_EXISTS);
+  }
+
+  @Test
+  void verifyEmail_shouldTranslateUniqueViolation_to409EmailExists() {
+    PendingRegistrations.Pending signUp = pendingSignUp(null, "race@example.com");
+    acceptCodeOf(signUp);
+    SQLException sqlEx = new SQLException("duplicate key", "23505");
+    ConstraintViolationException cve =
+        new ConstraintViolationException("duplicate email", sqlEx, "users_email_key");
+    when(userRepository.saveAndFlush(any(User.class)))
+        .thenThrow(new DataIntegrityViolationException("duplicate", cve));
+
+    assertRejected(confirm(signUp.token()), AuthErrorCode.EMAIL_EXISTS);
+  }
+
+  @Test
+  void resendVerification_shouldPublishRequest_onceTheCooldownIsOver() {
+    PendingRegistrations.Pending signUp = pendingSignUp("patient_01", "patient@example.com");
+    advance(Duration.ofSeconds(61));
+
+    authService.resendVerification(new AuthDtos.ResendVerificationRequest(signUp.token()));
+
+    verify(events, times(2))
         .publishEvent(
-            new OtpRequested(10L, "patient01@example.com", OtpPurpose.EMAIL_VERIFICATION));
+            new OtpRequested(
+                signUp.otpSubjectId(), "patient@example.com", OtpPurpose.EMAIL_VERIFICATION));
   }
 
   @Test
-  void resendVerification_shouldDoNothing_whenCooldownIsRunning() {
-    when(userRepository.findAllByEmailIgnoreCase("patient01@example.com"))
-        .thenReturn(List.of(unverifiedUser(10L, "patient01@example.com")));
-    when(otpStore.tryAcquireCooldown(10L, OtpPurpose.EMAIL_VERIFICATION)).thenReturn(false);
+  void resendVerification_shouldDoNothing_insideCooldownOrForUnknownToken() {
+    PendingRegistrations.Pending signUp = pendingSignUp("patient_01", "patient@example.com");
 
-    authService.resendVerification(new AuthDtos.ResendVerificationRequest("patient01@example.com"));
+    authService.resendVerification(new AuthDtos.ResendVerificationRequest(signUp.token()));
+    authService.resendVerification(new AuthDtos.ResendVerificationRequest("no-such-token"));
 
-    verifyNoInteractions(events);
-  }
-
-  @Test
-  void resendVerification_shouldDoNothing_whenAlreadyVerifiedOrUnknown() {
-    User verified = activeUser(12L, "ok", "ok@example.com", "Password123!", UserRole.PATIENT);
-    when(userRepository.findAllByEmailIgnoreCase("ok@example.com")).thenReturn(List.of(verified));
-    when(userRepository.findAllByEmailIgnoreCase("nobody@example.com")).thenReturn(List.of());
-
-    authService.resendVerification(new AuthDtos.ResendVerificationRequest("ok@example.com"));
-    authService.resendVerification(new AuthDtos.ResendVerificationRequest("nobody@example.com"));
-
-    verifyNoInteractions(events);
-    verifyNoInteractions(otpStore);
+    // Only the mail from the registration itself.
+    verify(events).publishEvent(any(OtpRequested.class));
   }
 
   @Test

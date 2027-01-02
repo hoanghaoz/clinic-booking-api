@@ -11,13 +11,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.se100.clinic.auth.enums.UserRole;
-import com.se100.clinic.auth.enums.UserStatus;
 import com.se100.clinic.shared.error.BusinessException;
 import com.se100.clinic.shared.error.ConflictException;
 import com.se100.clinic.shared.error.GlobalExceptionHandler;
 import jakarta.servlet.http.Cookie;
-import java.time.Instant;
 import java.util.UUID;
 import org.hamcrest.Matchers;
 import org.junit.jupiter.api.BeforeEach;
@@ -46,17 +43,10 @@ class AuthControllerTest {
   }
 
   @Test
-  void register_returns201_withLocation_andDataEnvelope() throws Exception {
+  void register_returns202_withRegistrationToken_andNoStore() throws Exception {
     UUID publicId = UUID.randomUUID();
     when(authService.register(any()))
-        .thenReturn(
-            new AuthDtos.RegisterResponse(
-                publicId,
-                "patient01",
-                "patient01@example.com",
-                UserRole.PATIENT,
-                UserStatus.ACTIVE,
-                Instant.EPOCH));
+        .thenReturn(new AuthDtos.RegisterResponse("pending-token", "patient01@example.com"));
 
     mockMvc
         .perform(
@@ -71,11 +61,11 @@ class AuthControllerTest {
                       "role": "PATIENT"
                     }
                     """))
-        .andExpect(status().isCreated())
-        .andExpect(header().string("Location", "/api/v1/auth/users/" + publicId))
-        .andExpect(jsonPath("$.data.publicId").value(publicId.toString()))
+        .andExpect(status().isAccepted())
+        .andExpect(header().string("Cache-Control", "no-store"))
+        .andExpect(header().doesNotExist("Location"))
+        .andExpect(jsonPath("$.data.registrationToken").value("pending-token"))
         .andExpect(jsonPath("$.data.email").value("patient01@example.com"))
-        .andExpect(jsonPath("$.data.role").value("PATIENT"))
         .andExpect(jsonPath("$.meta").doesNotExist());
   }
 
@@ -120,6 +110,20 @@ class AuthControllerTest {
                     """))
         .andExpect(status().isConflict())
         .andExpect(jsonPath("$.code").value("EMAIL_EXISTS"));
+  }
+
+  @Test
+  void register_whenAddressWasJustMailed_returns429OtpCooldown() throws Exception {
+    when(authService.register(any()))
+        .thenThrow(new BusinessException(AuthErrorCode.OTP_COOLDOWN, "Vui lòng đợi"));
+
+    mockMvc
+        .perform(
+            post("/api/v1/auth/register")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\": \"patient01@example.com\", \"password\": \"Password123!\"}"))
+        .andExpect(status().isTooManyRequests())
+        .andExpect(jsonPath("$.code").value("OTP_COOLDOWN"));
   }
 
   @Test
@@ -210,29 +214,33 @@ class AuthControllerTest {
     verify(authService).logout("token-to-revoke");
   }
 
+  private static final String VERIFY_BODY =
+      "{\"registrationToken\": \"pending-token\", \"code\": \"123456\"}";
+
   @Test
   void verifyEmail_returns204WithEmptyBody() throws Exception {
     mockMvc
         .perform(
             post("/api/v1/auth/verify-email")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"email\": \"patient01@example.com\", \"code\": \"123456\"}"))
+                .content(VERIFY_BODY))
         .andExpect(status().isNoContent())
         .andExpect(content().string(""));
 
-    verify(authService)
-        .verifyEmail(new AuthDtos.VerifyEmailRequest("patient01@example.com", "123456"));
+    verify(authService).verifyEmail(new AuthDtos.VerifyEmailRequest("pending-token", "123456"));
   }
 
   @Test
-  void verifyEmail_whenCodeIsNotSixDigits_returns400_andNeverCallsService() throws Exception {
+  void verifyEmail_whenTokenMissingOrCodeNotSixDigits_returns400_andNeverCallsService()
+      throws Exception {
     mockMvc
         .perform(
             post("/api/v1/auth/verify-email")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"email\": \"patient01@example.com\", \"code\": \"12ab\"}"))
+                .content("{\"code\": \"12ab\"}"))
         .andExpect(status().isBadRequest())
-        .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+        .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+        .andExpect(jsonPath("$.errors.length()").value(2));
 
     verifyNoInteractions(authService);
   }
@@ -247,7 +255,7 @@ class AuthControllerTest {
         .perform(
             post("/api/v1/auth/verify-email")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"email\": \"patient01@example.com\", \"code\": \"123456\"}"))
+                .content(VERIFY_BODY))
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.code").value("INVALID_OTP"));
   }
@@ -258,21 +266,20 @@ class AuthControllerTest {
         .perform(
             post("/api/v1/auth/resend-verification")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"email\": \"patient01@example.com\"}"))
+                .content("{\"registrationToken\": \"pending-token\"}"))
         .andExpect(status().isNoContent())
         .andExpect(content().string(""));
 
-    verify(authService)
-        .resendVerification(new AuthDtos.ResendVerificationRequest("patient01@example.com"));
+    verify(authService).resendVerification(new AuthDtos.ResendVerificationRequest("pending-token"));
   }
 
   @Test
-  void resendVerification_whenEmailInvalid_returns400_andNeverCallsService() throws Exception {
+  void resendVerification_whenTokenMissing_returns400_andNeverCallsService() throws Exception {
     mockMvc
         .perform(
             post("/api/v1/auth/resend-verification")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"email\": \"not-an-email\"}"))
+                .content("{}"))
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
 

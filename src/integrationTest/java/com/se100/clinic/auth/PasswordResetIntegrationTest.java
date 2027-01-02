@@ -55,15 +55,23 @@ class PasswordResetIntegrationTest extends AbstractIntegrationTest {
     return post(path, body, null);
   }
 
-  /** Registers and verifies an account directly in the database, so tests start from a user. */
+  /** Signs up with the mailed code, so tests start from a user. That is one mail. */
+  @SuppressWarnings("unchecked")
   private String newVerifiedAccount() {
     String email = "reset_" + UUID.randomUUID().toString().substring(0, 8) + "@example.com";
-    var created =
+    var pending =
         post(
             "/api/v1/auth/register",
             Map.of("email", email, "password", OLD_PASSWORD, "role", "PATIENT"));
-    assertThat(created.getStatusCode().value()).isEqualTo(201);
-    jdbc.update("update users set email_verified_at = now() where email = ?", email);
+    assertThat(pending.getStatusCode().value()).isEqualTo(202);
+    String token = ((Map<String, String>) pending.getBody().get("data")).get("registrationToken");
+    ArgumentCaptor<Mail> sent = ArgumentCaptor.forClass(Mail.class);
+    verify(mailService, timeout(5000)).send(sent.capture());
+    var created =
+        post(
+            "/api/v1/auth/verify-email",
+            Map.of("registrationToken", token, "code", sent.getValue().code()));
+    assertThat(created.getStatusCode().value()).isEqualTo(204);
     return email;
   }
 
@@ -126,11 +134,9 @@ class PasswordResetIntegrationTest extends AbstractIntegrationTest {
 
   @Test
   void reset_shouldVerifyEmail_whenAccountWasUnverified() {
-    String email = "unver_" + UUID.randomUUID().toString().substring(0, 8) + "@example.com";
-    post(
-        "/api/v1/auth/register",
-        Map.of("email", email, "password", OLD_PASSWORD, "role", "PATIENT"));
-    // The account never confirms the registration code; the reset code alone must be enough.
+    String email = newVerifiedAccount();
+    // Invited accounts start unverified; the reset code alone must be enough for them.
+    jdbc.update("update users set email_verified_at = null where email = ?", email);
     assertThat(post("/api/v1/auth/forgot-password", Map.of("email", email)).getStatusCode().value())
         .isEqualTo(204);
     String code = resetCodeSentTo(email, 2);

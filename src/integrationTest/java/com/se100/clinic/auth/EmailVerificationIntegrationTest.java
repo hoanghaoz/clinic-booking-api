@@ -42,12 +42,25 @@ class EmailVerificationIntegrationTest extends AbstractIntegrationTest {
         path, HttpMethod.POST, new HttpEntity<>(body), new ParameterizedTypeReference<>() {});
   }
 
-  private void register(String email, String password) {
-    var response =
-        post(
-            "/api/v1/auth/register",
-            Map.of("email", email, "password", password, "role", "PATIENT"));
-    assertThat(response.getStatusCode().value()).isEqualTo(201);
+  private ResponseEntity<Map<String, Object>> requestSignUp(String email, String password) {
+    return post(
+        "/api/v1/auth/register", Map.of("email", email, "password", password, "role", "PATIENT"));
+  }
+
+  /** Returns the registration token. */
+  @SuppressWarnings("unchecked")
+  private String register(String email, String password) {
+    var response = requestSignUp(email, password);
+    assertThat(response.getStatusCode().value()).isEqualTo(202);
+    return ((Map<String, String>) response.getBody().get("data")).get("registrationToken");
+  }
+
+  private ResponseEntity<Map<String, Object>> verifyEmail(String token, String code) {
+    return post("/api/v1/auth/verify-email", Map.of("registrationToken", token, "code", code));
+  }
+
+  private int accountsWith(String email) {
+    return jdbc.queryForObject("select count(*) from users where email = ?", Integer.class, email);
   }
 
   /** The mail is sent on another thread after commit, so wait for it. */
@@ -60,24 +73,29 @@ class EmailVerificationIntegrationTest extends AbstractIntegrationTest {
   }
 
   @Test
-  void register_thenVerifyEmail_shouldUnlockLogin() {
+  void register_thenVerifyEmail_shouldCreateTheAccountOnlyThen() {
     String email = "verify_" + UUID.randomUUID().toString().substring(0, 8) + "@example.com";
     String password = "StrongPassword123!";
-    register(email, password);
+    String token = register(email, password);
 
-    var blocked = post("/api/v1/auth/login", Map.of("username", email, "password", password));
-    assertThat(blocked.getStatusCode().value()).isEqualTo(403);
-    assertThat(blocked.getBody()).containsEntry("code", "EMAIL_NOT_VERIFIED");
+    assertThat(accountsWith(email)).isZero();
+    var tooEarly = post("/api/v1/auth/login", Map.of("username", email, "password", password));
+    assertThat(tooEarly.getStatusCode().value()).isEqualTo(401);
 
     String code = codeSentTo(email, 1);
-    var verified = post("/api/v1/auth/verify-email", Map.of("email", email, "code", code));
-    assertThat(verified.getStatusCode().value()).isEqualTo(204);
+    assertThat(verifyEmail(token, code).getStatusCode().value()).isEqualTo(204);
 
+    assertThat(
+            jdbc.queryForObject(
+                "select email_verified_at is not null from users where email = ?",
+                Boolean.class,
+                email))
+        .isTrue();
     var login = post("/api/v1/auth/login", Map.of("username", email, "password", password));
     assertThat(login.getStatusCode().value()).isEqualTo(200);
 
     // The same code cannot be used twice.
-    var reused = post("/api/v1/auth/verify-email", Map.of("email", email, "code", code));
+    var reused = verifyEmail(token, code);
     assertThat(reused.getStatusCode().value()).isEqualTo(400);
     assertThat(reused.getBody()).containsEntry("code", "INVALID_OTP");
   }
@@ -85,39 +103,37 @@ class EmailVerificationIntegrationTest extends AbstractIntegrationTest {
   @Test
   void verifyEmail_shouldRejectWrongCode_andBurnItAfterFiveTries() {
     String email = "burn_" + UUID.randomUUID().toString().substring(0, 8) + "@example.com";
-    register(email, "StrongPassword123!");
+    String token = register(email, "StrongPassword123!");
     String code = codeSentTo(email, 1);
     String wrong = code.equals("000000") ? "000001" : "000000";
 
     for (int i = 0; i < 5; i++) {
-      var attempt = post("/api/v1/auth/verify-email", Map.of("email", email, "code", wrong));
+      var attempt = verifyEmail(token, wrong);
       assertThat(attempt.getStatusCode().value()).isEqualTo(400);
       assertThat(attempt.getBody()).containsEntry("code", "INVALID_OTP");
     }
 
     // The right code no longer works: the user has to ask for a new one.
-    var late = post("/api/v1/auth/verify-email", Map.of("email", email, "code", code));
-    assertThat(late.getStatusCode().value()).isEqualTo(400);
-    assertThat(
-            jdbc.queryForObject(
-                "select email_verified_at is null from users where email = ?",
-                Boolean.class,
-                email))
-        .isTrue();
+    assertThat(verifyEmail(token, code).getStatusCode().value()).isEqualTo(400);
+    assertThat(accountsWith(email)).isZero();
   }
 
   @Test
-  void resendVerification_shouldStaySilent_forUnknownEmailAndInsideCooldown() {
+  void anotherMailToTheSameAddress_shouldWaitOutTheCooldown() {
     String email = "resend_" + UUID.randomUUID().toString().substring(0, 8) + "@example.com";
-    register(email, "StrongPassword123!");
+    String token = register(email, "StrongPassword123!");
     codeSentTo(email, 1);
 
-    var unknown = post("/api/v1/auth/resend-verification", Map.of("email", "nobody_" + email));
-    var tooSoon = post("/api/v1/auth/resend-verification", Map.of("email", email));
+    var unknown =
+        post("/api/v1/auth/resend-verification", Map.of("registrationToken", "no-such-token"));
+    var tooSoon = post("/api/v1/auth/resend-verification", Map.of("registrationToken", token));
+    var again = requestSignUp(email, "StrongPassword123!");
 
     assertThat(unknown.getStatusCode().value()).isEqualTo(204);
     assertThat(tooSoon.getStatusCode().value()).isEqualTo(204);
-    // Neither request caused another mail: the registration mail is still the only one.
+    assertThat(again.getStatusCode().value()).isEqualTo(429);
+    assertThat(again.getBody()).containsEntry("code", "OTP_COOLDOWN");
+    // None of them caused another mail: the registration mail is still the only one.
     verify(mailService, after(1000).times(1)).send(any(Mail.class));
   }
 }

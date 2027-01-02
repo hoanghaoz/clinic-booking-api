@@ -2,14 +2,11 @@ package com.se100.clinic.auth;
 
 import com.fasterxml.jackson.annotation.JsonAlias;
 import com.se100.clinic.auth.enums.UserRole;
-import com.se100.clinic.auth.enums.UserStatus;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
-import java.time.Instant;
-import java.util.UUID;
 
 public final class AuthDtos {
   private AuthDtos() {}
@@ -37,24 +34,12 @@ public final class AuthDtos {
           @SelfRegistrableRole
           UserRole role) {}
 
-  @Schema(requiredProperties = {"publicId", "username", "email", "role", "status", "createdAt"})
+  /** No account exists yet: it is created when the emailed code is confirmed with this token. */
+  @Schema(requiredProperties = {"registrationToken", "email"})
   public record RegisterResponse(
-      UUID publicId,
-      String username,
-      String email,
-      UserRole role,
-      UserStatus status,
-      Instant createdAt) {
-    static RegisterResponse from(User user) {
-      return new RegisterResponse(
-          user.getPublicId(),
-          user.getUsername(),
-          user.getEmail(),
-          user.getRole(),
-          user.getStatus(),
-          user.getCreatedAt());
-    }
-  }
+      @Schema(description = "Gửi kèm khi xác minh email hoặc xin gửi lại mã")
+          String registrationToken,
+      @Schema(description = "Email nhận mã xác minh") String email) {}
 
   @Schema(requiredProperties = {"username", "password"})
   public record LoginRequest(
@@ -68,25 +53,23 @@ public final class AuthDtos {
           @Size(max = 72, message = "Mật khẩu tối đa 72 ký tự")
           String password) {}
 
-  @Schema(requiredProperties = {"email", "code"})
+  @Schema(requiredProperties = {"registrationToken", "code"})
   public record VerifyEmailRequest(
-      @Schema(description = "Email đã đăng ký", example = "patient@example.com")
-          @NotBlank(message = "Email không được để trống")
-          @Email(message = "Email không đúng định dạng")
-          @Size(max = 254, message = "Email tối đa 254 ký tự")
-          String email,
+      @Schema(description = "Giá trị registrationToken mà /register trả về")
+          @NotBlank(message = "Thiếu mã phiên đăng ký")
+          @Size(max = 100, message = "Mã phiên đăng ký không hợp lệ")
+          String registrationToken,
       @Schema(description = "Mã xác minh 6 chữ số gửi qua email", example = "123456")
           @NotBlank(message = "Mã xác minh không được để trống")
           @Pattern(regexp = "\\d{6}", message = "Mã xác minh gồm 6 chữ số")
           String code) {}
 
-  @Schema(requiredProperties = {"email"})
+  @Schema(requiredProperties = {"registrationToken"})
   public record ResendVerificationRequest(
-      @Schema(description = "Email đã đăng ký", example = "patient@example.com")
-          @NotBlank(message = "Email không được để trống")
-          @Email(message = "Email không đúng định dạng")
-          @Size(max = 254, message = "Email tối đa 254 ký tự")
-          String email) {}
+      @Schema(description = "Giá trị registrationToken mà /register trả về")
+          @NotBlank(message = "Thiếu mã phiên đăng ký")
+          @Size(max = 100, message = "Mã phiên đăng ký không hợp lệ")
+          String registrationToken) {}
 
   @Schema(requiredProperties = {"email"})
   public record ForgotPasswordRequest(

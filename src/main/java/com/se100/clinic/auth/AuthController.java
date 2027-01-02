@@ -10,7 +10,6 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
-import java.net.URI;
 import java.time.Duration;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -60,20 +59,25 @@ class AuthController {
   @Operation(
       summary = "Đăng ký tài khoản (dành cho bệnh nhân và doanh nghiệp)",
       description =
-          "Bác sĩ và nhân viên y tế được Admin cấp tài khoản, không tự đăng ký qua endpoint này.")
-  @ApiResponse(
-      responseCode = "201",
-      description = "Đã tạo tài khoản; header Location trỏ tới tài nguyên mới")
+          "Chưa tạo tài khoản: gửi mã 6 chữ số qua email và trả registrationToken để gửi tới"
+              + " /verify-email. Thông tin đăng ký được giữ tạm 1 giờ."
+              + " Bác sĩ và nhân viên y tế được Admin cấp tài khoản, không tự đăng ký qua endpoint này.")
+  @ApiResponse(responseCode = "202", description = "Đã nhận đăng ký, chờ nhập mã")
   @ApiResponse(
       responseCode = "409",
       description = "EMAIL_EXISTS / USERNAME_EXISTS — email hoặc tên đăng nhập đã tồn tại",
       content =
           @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.ERROR_SCHEMA)))
+  @ApiResponse(
+      responseCode = "429",
+      description = "OTP_COOLDOWN — email này vừa được gửi mã, đợi 60 giây",
+      content =
+          @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.ERROR_SCHEMA)))
   ResponseEntity<ApiResult<AuthDtos.RegisterResponse>> register(
       @Valid @RequestBody AuthDtos.RegisterRequest request) {
-    AuthDtos.RegisterResponse created = service.register(request);
-    return ResponseEntity.created(URI.create("/api/v1/auth/users/" + created.publicId()))
-        .body(ApiResult.of(created));
+    return ResponseEntity.accepted()
+        .cacheControl(CacheControl.noStore())
+        .body(ApiResult.of(service.register(request)));
   }
 
   @PostMapping("/login")
@@ -86,8 +90,8 @@ class AuthController {
   @ApiResponse(
       responseCode = "403",
       description =
-          "EMAIL_NOT_VERIFIED — mật khẩu đúng nhưng email chưa xác minh; dùng /verify-email"
-              + " hoặc /resend-verification",
+          "EMAIL_NOT_VERIFIED — mật khẩu đúng nhưng email chưa xác minh; xác minh bằng luồng"
+              + " /forgot-password",
       content =
           @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.ERROR_SCHEMA)))
   ResponseEntity<ApiResult<AuthDtos.TokenResponse>> login(
@@ -98,11 +102,17 @@ class AuthController {
 
   @PostMapping("/verify-email")
   @Operation(
-      summary = "Xác minh email bằng mã 6 chữ số",
+      summary = "Xác minh email bằng mã 6 chữ số và tạo tài khoản",
       description =
           "Mã gửi qua email khi đăng ký, có hiệu lực 10 phút và chỉ dùng một lần."
               + " Nhập sai 5 lần thì mã bị hủy, cần gửi lại mã.")
-  @ApiResponse(responseCode = "204", description = "Đã xác minh, KHÔNG có body")
+  @ApiResponse(responseCode = "204", description = "Đã tạo tài khoản, KHÔNG có body")
+  @ApiResponse(
+      responseCode = "409",
+      description =
+          "EMAIL_EXISTS / USERNAME_EXISTS — bị người khác lấy trong lúc chờ nhập mã, đăng ký lại",
+      content =
+          @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.ERROR_SCHEMA)))
   @ApiResponse(
       responseCode = "400",
       description = "INVALID_OTP — mã sai, hết hạn hoặc đã dùng; hoặc dữ liệu gửi lên không hợp lệ",
@@ -117,8 +127,8 @@ class AuthController {
   @Operation(
       summary = "Gửi lại mã xác minh email",
       description =
-          "Luôn trả 204 dù email có tồn tại hay không, đã xác minh hay chưa. Mỗi tài khoản chỉ được"
-              + " gửi 1 lần mỗi 60 giây; yêu cầu trong thời gian chờ bị bỏ qua. FE tự đếm ngược 60 giây.")
+          "Luôn trả 204 dù registrationToken còn hiệu lực hay không. Mỗi email chỉ được gửi 1 lần"
+              + " mỗi 60 giây; yêu cầu trong thời gian chờ bị bỏ qua. FE tự đếm ngược 60 giây.")
   @ApiResponse(responseCode = "204", description = "Đã nhận yêu cầu, KHÔNG có body")
   ResponseEntity<Void> resendVerification(
       @Valid @RequestBody AuthDtos.ResendVerificationRequest request) {

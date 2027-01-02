@@ -41,6 +41,7 @@ public class AuthService {
   private final JwtTokenService tokens;
   private final ApplicationEventPublisher events;
   private final OtpStore otpStore;
+  private final PendingRegistrations pendingRegistrations;
   private final long refreshLifetimeSeconds;
   private final BCryptPasswordEncoder passwords = new BCryptPasswordEncoder();
   private final SecureRandom secureRandom = new SecureRandom();
@@ -53,6 +54,7 @@ public class AuthService {
       JwtTokenService tokens,
       ApplicationEventPublisher events,
       OtpStore otpStore,
+      PendingRegistrations pendingRegistrations,
       @Value("${app.security.jwt.refresh-lifetime-seconds:604800}") long refreshLifetimeSeconds) {
     if (refreshLifetimeSeconds < MIN_REFRESH_LIFETIME_SECONDS
         || refreshLifetimeSeconds > MAX_REFRESH_LIFETIME_SECONDS) {
@@ -64,6 +66,7 @@ public class AuthService {
     this.tokens = tokens;
     this.events = events;
     this.otpStore = otpStore;
+    this.pendingRegistrations = pendingRegistrations;
     this.refreshLifetimeSeconds = refreshLifetimeSeconds;
   }
 
@@ -72,17 +75,22 @@ public class AuthService {
       RefreshTokenRepository refreshTokenRepository,
       JwtTokenService tokens,
       ApplicationEventPublisher events,
-      OtpStore otpStore) {
+      OtpStore otpStore,
+      PendingRegistrations pendingRegistrations) {
     this(
         userRepository,
         refreshTokenRepository,
         tokens,
         events,
         otpStore,
+        pendingRegistrations,
         DEFAULT_REFRESH_LIFETIME_SECONDS);
   }
 
-  @Transactional
+  /**
+   * Holds the sign-up and mails a code; the account is created only by {@link #verifyEmail}. Not
+   * transactional: nothing is written to the database.
+   */
   public AuthDtos.RegisterResponse register(AuthDtos.RegisterRequest request) {
     List<FieldViolation> violations = new ArrayList<>();
 
@@ -128,43 +136,17 @@ public class AuthService {
           CommonErrorCode.VALIDATION_ERROR, "Dữ liệu gửi lên không hợp lệ", violations);
     }
 
-    if (userRepository.existsByEmailIgnoreCase(normalizedEmail)) {
-      throw emailExists(normalizedEmail);
-    }
-    if (userRepository.existsByUsernameIgnoreCase(resolvedUsername)) {
-      if (request.username() == null || resolvedUsername.equalsIgnoreCase(normalizedEmail)) {
-        throw emailExists(normalizedEmail);
-      }
-      throw usernameExists(resolvedUsername);
+    requireUnused(normalizedEmail, resolvedUsername);
+    if (!pendingRegistrations.tryAcquireCooldown(normalizedEmail)) {
+      throw new BusinessException(
+          AuthErrorCode.OTP_COOLDOWN, "Vui lòng đợi 60 giây trước khi yêu cầu mã mới");
     }
 
-    User user = new User();
-    user.setPublicId(UUID.randomUUID());
-    user.setUsername(resolvedUsername);
-    user.setEmail(normalizedEmail);
-    user.setPasswordHashed(passwords.encode(rawPassword));
-    user.setRole(resolvedRole);
-    user.setStatus(UserStatus.ACTIVE);
-
-    try {
-      User saved = userRepository.saveAndFlush(user);
-      // The first code is sent on its own; a resend right after must wait out the cooldown.
-      otpStore.tryAcquireCooldown(saved.getId(), OtpPurpose.EMAIL_VERIFICATION);
-      requestCode(saved, OtpPurpose.EMAIL_VERIFICATION);
-      return AuthDtos.RegisterResponse.from(saved);
-    } catch (DataIntegrityViolationException e) {
-      if (DbErrors.isUniqueViolation(e)) {
-        String constraint = DbErrors.constraintName(e);
-        if (constraint != null
-            && constraint.toLowerCase(Locale.ROOT).contains("username")
-            && request.username() != null
-            && !resolvedUsername.equalsIgnoreCase(normalizedEmail)) {
-          throw usernameExists(resolvedUsername);
-        }
-        throw emailExists(normalizedEmail);
-      }
-      throw e;
-    }
+    PendingRegistrations.Pending signUp =
+        pendingRegistrations.add(
+            normalizedEmail, resolvedUsername, passwords.encode(rawPassword), resolvedRole);
+    requestCode(signUp);
+    return new AuthDtos.RegisterResponse(signUp.token(), signUp.email());
   }
 
   @Transactional
@@ -184,37 +166,62 @@ public class AuthService {
     // Checked only after the password matched, so it says nothing about accounts to strangers.
     if (user.getEmailVerifiedAt() == null) {
       throw new BusinessException(
-          AuthErrorCode.EMAIL_NOT_VERIFIED, "Email chưa được xác minh, vui lòng nhập mã đã gửi");
+          AuthErrorCode.EMAIL_NOT_VERIFIED,
+          "Email chưa được xác minh, hãy dùng Quên mật khẩu để xác minh");
     }
     return issueSession(user, Instant.now());
   }
 
-  /** Confirms the email with the code from the mail. A wrong, expired or used code is one error. */
+  /**
+   * Creates the account once the code from the mail is confirmed. A wrong, expired or used code and
+   * an unknown token are one error.
+   */
   @Transactional
   public void verifyEmail(AuthDtos.VerifyEmailRequest request) {
-    User user = findActiveByEmail(request.email());
-    if (user == null
-        || !otpStore.verifyAndConsume(
-            user.getId(), OtpPurpose.EMAIL_VERIFICATION, request.code())) {
+    PendingRegistrations.Pending signUp =
+        pendingRegistrations.find(request.registrationToken()).orElseThrow(AuthService::invalidOtp);
+    // True for one caller only, so the same sign-up cannot create two accounts.
+    if (!otpStore.verifyAndConsume(
+        signUp.otpSubjectId(), OtpPurpose.EMAIL_VERIFICATION, request.code())) {
       throw invalidOtp();
     }
-    if (user.getEmailVerifiedAt() == null) {
-      user.setEmailVerifiedAt(Instant.now());
-      userRepository.save(user);
+    pendingRegistrations.remove(signUp.token());
+    // The address or name may have been taken while the code was on its way.
+    requireUnused(signUp.email(), signUp.username());
+
+    User user = new User();
+    user.setPublicId(UUID.randomUUID());
+    user.setUsername(signUp.username());
+    user.setEmail(signUp.email());
+    user.setPasswordHashed(signUp.passwordHash());
+    user.setRole(signUp.role());
+    user.setStatus(UserStatus.ACTIVE);
+    user.setEmailVerifiedAt(Instant.now());
+    try {
+      userRepository.saveAndFlush(user);
+    } catch (DataIntegrityViolationException e) {
+      if (!DbErrors.isUniqueViolation(e)) {
+        throw e;
+      }
+      String constraint = DbErrors.constraintName(e);
+      if (constraint != null
+          && constraint.toLowerCase(Locale.ROOT).contains("username")
+          && !signUp.username().equalsIgnoreCase(signUp.email())) {
+        throw usernameExists(signUp.username());
+      }
+      throw emailExists(signUp.email());
     }
   }
 
   /**
-   * Sends a new verification code. Always completes quietly: an unknown email, an already verified
-   * account and a request inside the cooldown look the same to the caller.
+   * Sends a new code for a pending sign-up. Always completes quietly: an unknown or expired token
+   * and a request inside the cooldown look the same to the caller.
    */
   public void resendVerification(AuthDtos.ResendVerificationRequest request) {
-    User user = findActiveByEmail(request.email());
-    if (user != null
-        && user.getEmailVerifiedAt() == null
-        && otpStore.tryAcquireCooldown(user.getId(), OtpPurpose.EMAIL_VERIFICATION)) {
-      requestCode(user, OtpPurpose.EMAIL_VERIFICATION);
-    }
+    pendingRegistrations
+        .find(request.registrationToken())
+        .filter(signUp -> pendingRegistrations.tryAcquireCooldown(signUp.email()))
+        .ifPresent(this::requestCode);
   }
 
   /** Sends a password reset code. Same quiet behaviour as {@link #resendVerification}. */
@@ -278,6 +285,23 @@ public class AuthService {
       return "Mật khẩu không được vượt quá 72 byte UTF-8";
     }
     return null;
+  }
+
+  private void requestCode(PendingRegistrations.Pending signUp) {
+    events.publishEvent(
+        new OtpRequested(signUp.otpSubjectId(), signUp.email(), OtpPurpose.EMAIL_VERIFICATION));
+  }
+
+  private void requireUnused(String email, String username) {
+    if (userRepository.existsByEmailIgnoreCase(email)) {
+      throw emailExists(email);
+    }
+    if (userRepository.existsByUsernameIgnoreCase(username)) {
+      if (username.equalsIgnoreCase(email)) {
+        throw emailExists(email);
+      }
+      throw usernameExists(username);
+    }
   }
 
   private void requestCode(User user, OtpPurpose purpose) {

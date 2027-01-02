@@ -10,6 +10,8 @@ public enum AuthErrorCode implements ErrorCode {
   USERNAME_EXISTS(HttpStatus.CONFLICT),
   EMAIL_NOT_VERIFIED(HttpStatus.FORBIDDEN),
   INVALID_OTP(HttpStatus.BAD_REQUEST),
+  /** A code was mailed to this address moments ago. */
+  OTP_COOLDOWN(HttpStatus.TOO_MANY_REQUESTS),
   ACCOUNT_NOT_FOUND(HttpStatus.NOT_FOUND),
   /** Patients and companies register themselves and never change role. */
   ACCOUNT_ROLE_NOT_ALLOWED(HttpStatus.BAD_REQUEST),
